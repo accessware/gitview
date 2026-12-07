@@ -95,3 +95,51 @@ jobs:
         run: cargo test --workspace
         env:
           WXWIDGETS_DIR: ${{ github.workspace }}/wxWidgets
+  android:
+    name: Android checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # The app module compiles against the uniffi types, so the bindings must exist even though the unit tests never
+      # load the native library. uniffi reads the interface out of the compiled library's symbols, so the host build is
+      # a debug one: the release profile strips them.
+      - name: Generate Kotlin bindings
+        run: |
+          cargo rustc -p gitview-core --features uniffi --lib --crate-type cdylib
+          LIB=$(ls target/debug/libgitview_core.so target/debug/libgitview_core.dylib target/debug/gitview_core.dll 2>/dev/null | head -1)
+          cargo run -p gitview-core --features uniffi --bin uniffi-bindgen -- generate --library "$LIB" --language kotlin --out-dir android/app/src/main/kotlin --no-format
+      - name: Cache Gradle packages
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-
+      # Android Lint covers what ktlint does not: accessibility, API levels below minSdk, and the manifest.
+      - name: Check formatting, lint and run unit tests
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew ktlintCheck lintDebug testDebugUnitTest
+      - name: Upload test and lint reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-test-report
+          path: |
+            android/app/build/reports/tests/
+            android/app/build/reports/lint-results-debug.html
+          retention-days: 7
