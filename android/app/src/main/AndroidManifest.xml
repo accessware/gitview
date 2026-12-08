@@ -11,16 +11,16 @@
         </intent>
     </queries>
 
+    <!-- No icon yet, so Android shows its default one until Gitview has its own. -->
     <!-- Settings are backed up, but never the sign-in: data_extraction_rules leaves it out, and before Android 12, which lacks those rules, nothing is backed up. -->
     <application
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false"
-        android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
-        android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Gitview">
+        android:theme="@style/Theme.Gitview"
+        tools:ignore="MissingApplicationIcon">
         <activity
             android:name="dev.gitview.android.MainActivity"
             android:exported="true"
