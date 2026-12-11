@@ -97,6 +97,84 @@ jobs:
           target/release/gitview_setup-${{ matrix.arch }}.exe.minisig
         if-no-files-found: error
         retention-days: 30
+  build-android:
+    name: Build Android
+    if: ${{ !startsWith(github.event.head_commit.message, 'Release ') }}
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v7
+      with:
+        fetch-depth: 0
+    - name: Set up JDK
+      uses: actions/setup-java@v6
+      with:
+        java-version: '25'
+        distribution: 'temurin'
+    - name: Set ANDROID_NDK_HOME
+      run: echo "ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> $GITHUB_ENV
+    - name: Install Rust with Android targets
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        toolchain: stable
+        targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+    - name: Install cargo-ndk
+      run: cargo install cargo-ndk
+    - name: Cache Rust dependencies
+      uses: Swatinem/rust-cache@v2
+      with:
+        save-if: ${{ github.ref == 'refs/heads/main' }}
+    - name: Cache Gradle packages
+      uses: actions/cache@v6
+      with:
+        path: |
+          ~/.gradle/caches
+          ~/.gradle/wrapper
+        key: gradle-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+        restore-keys: gradle-
+    # Without the keystore secrets the APKs are still built, signed with the debug key.
+    - name: Set up Android signing keystore
+      if: github.event_name == 'push'
+      env:
+        ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+      run: |
+        if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then exit 0; fi
+        echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/gitview-release.jks"
+        echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/gitview-release.jks" >> $GITHUB_ENV
+        echo "ANDROID_KEY_ALIAS=$ANDROID_KEY_ALIAS" >> $GITHUB_ENV
+        echo "ANDROID_KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> $GITHUB_ENV
+        echo "ANDROID_STORE_PASSWORD=$ANDROID_STORE_PASSWORD" >> $GITHUB_ENV
+    - name: Build Android native libraries, bindings, APKs and App Bundle
+      run: |
+        chmod +x android/gradlew
+        cargo android --release --build-aab
+    - name: Copy APKs
+      run: |
+        cp android/app/build/outputs/apk/release/app-arm64-v8a-release.apk gitview-android-arm64.apk
+        cp android/app/build/outputs/apk/release/app-armeabi-v7a-release.apk gitview-android-arm.apk
+        cp android/app/build/outputs/apk/release/app-x86_64-release.apk gitview-android-x86_64.apk
+    - name: Upload APK artifacts
+      uses: actions/upload-artifact@v7
+      with:
+        name: gitview-android-apks
+        path: |
+          gitview-android-arm64.apk
+          gitview-android-arm.apk
+          gitview-android-x86_64.apk
+        if-no-files-found: error
+        retention-days: 30
+    # The App Bundle is what would go to Google Play, so keep it only from runs that signed it.
+    - name: Upload App Bundle
+      if: github.event_name == 'push' && env.ANDROID_KEYSTORE_PATH != ''
+      uses: actions/upload-artifact@v7
+      with:
+        name: gitview-android-aab
+        path: android/app/build/outputs/bundle/release/app-release.aab
+        retention-days: 30
+
   publish:
     name: Publish latest release
     needs: build
