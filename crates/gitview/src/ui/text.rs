@@ -1,7 +1,10 @@
 use std::fmt::Write;
 
 use chrono::{DateTime, Local};
-use gitview_core::models::{Check, CheckResult, Commit, Issue, Repository, User};
+use gitview_core::{
+	html_to_text,
+	models::{ChangedFile, Check, CheckResult, Commit, Issue, Repository, User},
+};
 use minijinja::context;
 
 use super::web;
@@ -66,6 +69,41 @@ pub fn person_label(user: &User) -> String {
 		organization => user.is_organization(),
 	};
 	template::render(Kind::Person, &context)
+}
+
+/// How one file changed, such as "Modified src/main.rs: 3 additions, 1 deletion".
+pub fn file_line(file: &ChangedFile) -> String {
+	let what = match (file.status.as_str(), &file.previous_filename) {
+		("renamed", Some(old)) => format!("Renamed {old} to {}", file.filename),
+		("added", _) => format!("Added {}", file.filename),
+		("removed", _) => format!("Deleted {}", file.filename),
+		("modified", _) => format!("Modified {}", file.filename),
+		("copied", _) => format!("Copied {}", file.filename),
+		_ => format!("Changed {}", file.filename),
+	};
+	format!(
+		"{what}: {}, {}",
+		count(file.additions, "addition", "additions"),
+		count(file.deletions, "deletion", "deletions")
+	)
+}
+
+/// A post's text from its HTML, or "No text." when it has none.
+pub fn post_text(html: &str) -> String {
+	let text = html_to_text(html);
+	if text.is_empty() { "No text.".to_owned() } else { text }
+}
+
+/// A post as its template shows it. `opened` is the kind of thread, for the post that opened it.
+pub fn post_label(author: &str, time: &str, opened: Option<&str>, text: &str) -> String {
+	let context = context! {
+		author,
+		time,
+		text,
+		opening => opened.is_some(),
+		kind => opened.unwrap_or_default(),
+	};
+	template::render(Kind::Post, &context)
 }
 
 /// "1 comment", not "1 comments".

@@ -10,7 +10,7 @@ use std::{
 
 use gitview_core::{
 	Client, Error,
-	models::{ChangedFile, Commit, CommitActivity, CommitDetails, Issue, IssueState, Parent, Release},
+	models::{Commit, CommitActivity, CommitDetails, Issue, IssueState, Parent, Release},
 };
 use wx_utils::{
 	dialog_padding,
@@ -29,7 +29,7 @@ use crate::{
 		feed::{self, Feed, FeedSection, RowActions, Shared},
 		live, notice,
 		sectioned::SectionedLists,
-		text::{self, checks_html, checks_summary, commit_label, count, local_time},
+		text::{self, checks_html, checks_summary, commit_label, count, file_line, local_time},
 		web,
 	},
 };
@@ -492,23 +492,6 @@ fn commit_details(commit: &Commit) -> Vec<String> {
 		_ => {}
 	}
 	lines
-}
-
-/// How one file changed, such as "Modified src/main.rs: 3 additions, 1 deletion".
-fn file_line(file: &ChangedFile) -> String {
-	let what = match (file.status.as_str(), &file.previous_filename) {
-		("renamed", Some(old)) => format!("Renamed {old} to {}", file.filename),
-		("added", _) => format!("Added {}", file.filename),
-		("removed", _) => format!("Deleted {}", file.filename),
-		("modified", _) => format!("Modified {}", file.filename),
-		("copied", _) => format!("Copied {}", file.filename),
-		_ => format!("Changed {}", file.filename),
-	};
-	format!(
-		"{what}: {}, {}",
-		count(file.additions, "addition", "additions"),
-		count(file.deletions, "deletion", "deletions")
-	)
 }
 
 #[cfg(test)]

@@ -95,6 +95,36 @@ The context key and `Shift+F10` show the same actions as a menu, with Open first
 - The `Comment...` button adds a comment. `Ctrl+Enter` posts it.
 - In a comment, `@` suggests people to mention: the people in the thread first, then the people GitHub finds as you type. `Up` and `Down` choose one, `Enter` or `Tab` adds it, and `Escape` closes the list. `Ctrl+Space` shows the list again.
 
+### Reviewing a Pull Request
+The `Files...` button on a pull request's thread shows its changed files and the review comments on them.
+- The `Files` list (`Alt+F`) has a row for each changed file. A row says how the file changed and how many comments it has. A sound plays when you move to a row with an unresolved comment. It differs from the sound for lines.
+- The `Diff` box (`Alt+D`) shows the chosen file's changes as GitHub gives them. Lines starting with `+` were added, and lines starting with `-` were removed. A line starting with `@@` starts a part of the file. When GitHub gives no changes, as for a binary file, the box says so. A carriage return inside a line shows as `␍`.
+- A sound plays when the caret moves to a line with an unresolved comment.
+- The `Comments` list (`Alt+M`) shows the comments on the caret's line. It is unavailable on a line without comments. A thread's first comment says when the thread is resolved. When the thread covers more than one line, its first comment also says which lines. A comment on the whole file shows on the first line.
+- `Previous comment` (`Alt+P`) and `Next comment` (`Alt+N`) move the caret to the previous or next line with comments, and put the focus in the `Diff` box. Past the last one, Gitview says there are no more comments in this file.
+- `Comment...` (`Alt+C`) comments on the caret's line, or on the selected lines.
+- `Comment on file...` (`Alt+I`) comments on the whole file. It works on a changed file's row.
+- `Reply...` (`Alt+R`) replies to the chosen comment's thread.
+- `Resolve` (`Alt+S`) resolves the chosen comment's thread. On a resolved thread, the button is `Unresolve`.
+- `Delete` (`Alt+E`) deletes the chosen comment. It works on your own comments that your review hasn't sent yet.
+- `Submit review...` (`Alt+B`) sends your review with a summary, as a comment, an approval, or a request for changes. On your own pull request you can only comment. While your review holds comments, `Discard review` drops it and its comments.
+
+While a change saves, `Comment...`, `Comment on file...`, `Reply...`, `Resolve`, `Delete` and `Submit review...` are unavailable. If the focus was on one of them, it moves to the `Diff` box. After the change, Gitview loads the comments again. If the pull request changed in the meantime, the `Diff` box shows its new changes and Gitview says so.
+
+The comment window:
+- `Add single comment` posts the comment at once.
+- `Start a review` starts your review with the comment. GitHub shows the comment to others when you submit the review.
+- While you have a review going, the window only offers `Add review comment`, which adds the comment to your review. A reply then goes in your review too.
+- `Ctrl+Enter` adds the comment to your review.
+- `Insert suggestion` (`Alt+G`) inserts the selected lines as a suggested change, for you to edit. It is unavailable when the selection holds a removed line.
+- When a comment or reply fails to send, the window comes back with your text. If the pull request changed and your file, lines or thread are gone from it, a warning says so first.
+
+Comments in your review that you haven't sent yet start with "Pending".
+
+When a file has changed since a comment was written, the comment is outdated. A file's outdated comments get their own row in the `Files` list, after the file's row. On that row, the `Diff` box shows each outdated comment's part of the file as it was. A file that the pull request no longer changes keeps its row of outdated comments, where its name sorts.
+
+GitHub lists at most 3,000 changed files. Comments on a file past that limit get a row marked "not listed", where the file's name sorts. On that row, the `Diff` box shows each comment's part of the file.
+
 ## Your Profile
 `File -> Edit Profile...` changes your public GitHub profile: name, bio, website, company, location, and whether you're available for hire.
 

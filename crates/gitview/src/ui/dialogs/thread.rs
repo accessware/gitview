@@ -1,7 +1,7 @@
 use std::{cell::RefCell, fmt::Write, rc::Rc, sync::Arc};
 
 use gitview_core::{
-	Client, html_to_text,
+	Client,
 	models::{Comment, Issue, PullRequestStatus},
 };
 use wx_utils::{
@@ -14,13 +14,10 @@ use wxdragon::{
 	utils::{BrowserLaunchFlags, launch_default_browser},
 };
 
-use super::{comment::post_comment, merge::merge_pull_request, open_on_enter, page::show_page};
-use crate::{
-	template,
-	ui::{
-		live, notice,
-		text::{body_html, checks_html, checks_summary, comment_count, local_time},
-	},
+use super::{comment::post_comment, merge::merge_pull_request, open_on_enter, page::show_page, review::open_review};
+use crate::ui::{
+	live, notice,
+	text::{body_html, checks_html, checks_summary, comment_count, local_time, post_label, post_text},
 };
 
 const THREAD_SIZE: Size = Size { width: 700, height: 450 };
@@ -29,18 +26,6 @@ const ID_REPLY: i32 = ID_HIGHEST + 201;
 const ID_COPY_TEXT: i32 = ID_HIGHEST + 202;
 const ID_COPY_LINK: i32 = ID_HIGHEST + 203;
 const ID_OPEN_IN_BROWSER: i32 = ID_HIGHEST + 204;
-
-/// A post as its template shows it. `opened` is the kind of thread, for the post that opened it.
-fn post_label(author: &str, time: &str, opened: Option<&str>, text: &str) -> String {
-	let context = minijinja::context! {
-		author,
-		time,
-		text,
-		opening => opened.is_some(),
-		kind => opened.unwrap_or_default(),
-	};
-	template::render(template::Kind::Post, &context)
-}
 
 /// One entry in the thread: the issue's own description, or a comment on it.
 #[derive(Clone)]
@@ -66,8 +51,7 @@ impl Post {
 		url: &str,
 		label: impl FnOnce(&str) -> String,
 	) -> Self {
-		let text = html_to_text(&html);
-		let text = if text.is_empty() { "No text.".to_owned() } else { text };
+		let text = post_text(&html);
 		Self {
 			label: label(&text),
 			heading,
@@ -190,6 +174,7 @@ fn show_thread_dialog(
 	list.set_selection(0, true);
 	let posts = Rc::new(RefCell::new(posts));
 	let comment_button = Button::builder(&dialog).with_label("&Comment...").build();
+	let files_button = issue.is_pull_request().then(|| files_button(dialog, Arc::clone(&client), repo.clone(), number));
 	// Only for an open pull request the user may merge, which the status says.
 	let mergeable = issue.is_open() && status.is_some_and(|status| status.merge.open && status.merge.allowed);
 	let merge_button = mergeable.then(|| Button::builder(&dialog).with_label("&Merge...").build());
@@ -242,6 +227,9 @@ fn show_thread_dialog(
 	bind_post_menu(list, live_region, selected_post, open_post, reply);
 	let button_row = BoxSizer::builder(Orientation::Horizontal).build();
 	button_row.add(&comment_button, 0, SizerFlag::empty(), 0);
+	if let Some(files_button) = &files_button {
+		button_row.add(files_button, 0, SizerFlag::Left, padding);
+	}
 	if let Some(merge_button) = merge_button {
 		button_row.add(&merge_button, 0, SizerFlag::Left, padding);
 		let (client, repo) = merge_target;
@@ -279,6 +267,13 @@ fn show_thread_dialog(
 	list.set_focus();
 	dialog.show_modal();
 	dialog.destroy();
+}
+
+/// The button that shows pull request `number`'s changed files, with the review threads on them.
+fn files_button(dialog: Dialog, client: Arc<Client>, repo: String, number: u64) -> Button {
+	let button = Button::builder(&dialog).with_label("&Files...").build();
+	button.on_click(move |_| open_review(dialog, Arc::clone(&client), repo.clone(), number));
+	button
 }
 
 /// The context menu on a post, and what its choices do.
