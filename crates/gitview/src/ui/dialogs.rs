@@ -4,6 +4,7 @@ mod page;
 mod profile;
 mod release;
 mod repository;
+mod review;
 mod settings;
 mod shortcuts;
 mod sign_in;

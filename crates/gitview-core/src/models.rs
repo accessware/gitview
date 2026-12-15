@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::diff::Side;
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct User {
 	pub login: String,
@@ -623,6 +625,81 @@ pub struct PullRequestStatus {
 	pub checks: Vec<Check>,
 	/// What merging it takes and allows.
 	pub merge: MergeInfo,
+}
+
+/// A pull request's review threads, and what reviewing it takes.
+#[derive(Debug, Clone)]
+pub struct PullRequestReview {
+	/// GitHub's ID for the pull request, which a review names it by.
+	pub id: String,
+	/// The hash of its branch's newest commit.
+	pub head_sha: String,
+	/// Whether the signed-in user opened it, so can only comment on it.
+	pub viewer_is_author: bool,
+	/// The signed-in user's review not yet sent, if there is one.
+	pub pending: Option<PendingReview>,
+	pub threads: Vec<ReviewThread>,
+}
+
+/// What sending a review says about the pull request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ReviewEvent {
+	Comment,
+	Approve,
+	RequestChanges,
+}
+
+#[derive(Debug, Clone)]
+pub struct PendingReview {
+	pub id: String,
+	/// How many comments it holds.
+	pub comments: u64,
+}
+
+/// A review comment and its replies, on lines of a file or on the whole file.
+#[derive(Debug, Clone)]
+pub struct ReviewThread {
+	pub id: String,
+	pub path: String,
+	/// The line it's on now, in the version `side` names. `None` on a file-level thread, and when
+	/// GitHub no longer places it.
+	pub line: Option<u32>,
+	pub side: Side,
+	/// Its first line, only when it covers more than one.
+	pub start_line: Option<u32>,
+	pub resolved: bool,
+	/// Whether the lines it was written on have changed since.
+	pub outdated: bool,
+	/// Whether it's on the whole file rather than lines of it.
+	pub file_level: bool,
+	/// What the signed-in user may do with it.
+	pub can: ThreadActions,
+	/// The part of the diff its first comment was written on, ending at its line.
+	pub diff_hunk: String,
+	pub comments: Vec<ReviewComment>,
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
+pub struct ThreadActions {
+	#[serde(rename = "viewerCanReply")]
+	pub reply: bool,
+	#[serde(rename = "viewerCanResolve")]
+	pub resolve: bool,
+	#[serde(rename = "viewerCanUnresolve")]
+	pub unresolve: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct ReviewComment {
+	pub id: String,
+	pub author: String,
+	pub created_at: String,
+	pub html: String,
+	/// Whether it's in a review not yet sent.
+	pub pending: bool,
+	/// Whether the signed-in user wrote it.
+	pub mine: bool,
 }
 
 /// What merging a pull request takes and allows.
