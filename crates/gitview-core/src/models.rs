@@ -634,6 +634,9 @@ pub struct MergeInfo {
 	pub allowed: bool,
 	/// The ways its repository lets pull requests merge, in GitHub's order.
 	pub methods: Vec<MergeMethod>,
+	/// The addresses GitHub lets the user choose the merge commit's email from, the default first.
+	/// Empty when there's no choice.
+	pub emails: Vec<String>,
 	pub title: String,
 	/// GitHub's ID for it, which merging names it by.
 	pub id: String,

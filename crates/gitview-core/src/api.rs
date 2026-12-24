@@ -4,7 +4,7 @@ use std::{
 	fs,
 	io::{self, Read, Write},
 	path::{Path, PathBuf},
-	sync::OnceLock,
+	sync::{Arc, OnceLock, PoisonError, RwLock},
 	thread,
 	time::Duration,
 };
@@ -153,11 +153,17 @@ struct GraphResponse<D> {
 	data: Option<D>,
 	#[serde(default)]
 	errors: Vec<GraphError>,
+	/// What the sign-in may do, from the answer's headers.
+	#[serde(skip)]
+	scopes: Vec<String>,
 }
 
 #[derive(Deserialize)]
 struct GraphError {
 	message: String,
+	/// What GitHub sends beside the message, such as the error's type.
+	#[serde(flatten)]
+	details: serde_json::Map<String, serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -196,7 +202,8 @@ const COMMIT_ACTIVITY_QUERY: &str = "query($owner: String!, $name: String!, $oid
 /// What a pull request's state and its newest commit's checks look like in GraphQL.
 const PULL_REQUEST_STATUS_QUERY: &str = "query($owner: String!, $name: String!, $number: Int!) { \
 	repository(owner: $owner, name: $name) { viewerPermission mergeCommitAllowed squashMergeAllowed \
-	rebaseMergeAllowed pullRequest(number: $number) { id isDraft reviewDecision mergeable state title headRefName \
+	rebaseMergeAllowed viewerDefaultCommitEmail viewerPossibleCommitEmails \
+	pullRequest(number: $number) { id isDraft reviewDecision mergeable state title headRefName \
 	headRefOid isCrossRepository headRepositoryOwner { login } \
 	commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes { __typename \
 	... on CheckRun { name status conclusion startedAt completedAt detailsUrl } \
@@ -223,6 +230,8 @@ struct PullRequestHolder {
 	merge_commit_allowed: bool,
 	squash_merge_allowed: bool,
 	rebase_merge_allowed: bool,
+	viewer_default_commit_email: Option<String>,
+	viewer_possible_commit_emails: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -270,6 +279,41 @@ struct MergeInput<'a> {
 #[serde(rename_all = "camelCase")]
 struct MergeData {
 	merge_pull_request: Option<serde_json::Value>,
+}
+
+/// The addresses to choose a merge commit's email from, the default first, or none when `possible`
+/// leaves nothing to choose.
+fn commit_emails(mut possible: Vec<String>, default: Option<&str>) -> Vec<String> {
+	if possible.len() < 2 {
+		return Vec::new();
+	}
+	possible.sort_by_key(|email| Some(email.as_str()) != default);
+	possible
+}
+
+/// Whether GitHub merged the pull request, or the reason it gives for refusing.
+fn merge_outcome(response: GraphResponse<MergeData>) -> Result<(), Error> {
+	if response.data.and_then(|data| data.merge_pull_request).is_some() {
+		return Ok(());
+	}
+	let Some(error) = response.errors.into_iter().next() else {
+		return Err(Error::Refused("GitHub didn't merge the pull request.".to_owned()));
+	};
+	let needs_workflow_access = error.details.get("type").is_some_and(|kind| kind == "FORBIDDEN")
+		&& error.message.contains(".github/workflows")
+		&& !response.scopes.iter().any(|scope| scope == "workflow");
+	tracing::warn!(
+		reason = error.message,
+		details = %serde_json::Value::Object(error.details),
+		"GitHub refused the merge"
+	);
+	Err(if needs_workflow_access { Error::NeedsWorkflowAccess(error.message) } else { Error::Refused(error.message) })
+}
+
+/// The scopes of the sign-in that `response` answers.
+fn scopes(response: &ureq::http::Response<ureq::Body>) -> Vec<String> {
+	let scopes = response.headers().get("X-OAuth-Scopes").and_then(|scopes| scopes.to_str().ok());
+	scopes.unwrap_or_default().split(',').map(|scope| scope.trim().to_owned()).collect()
 }
 
 #[derive(Deserialize)]
@@ -404,18 +448,37 @@ impl From<CheckNode> for Check {
 	}
 }
 
+/// A token, and the login of the user it signs in, once asked for.
+struct SignIn {
+	token: String,
+	login: OnceLock<String>,
+}
+
+impl SignIn {
+	fn new(token: String) -> Arc<Self> {
+		Arc::new(Self { token, login: OnceLock::new() })
+	}
+}
+
 pub struct Client {
 	agent: ureq::Agent,
-	token: String,
-	/// The signed-in user's login, once asked for.
-	login: OnceLock<String>,
+	sign_in: RwLock<Arc<SignIn>>,
 }
 
 impl Client {
 	#[must_use]
 	pub fn new(token: String) -> Self {
 		let agent = ureq::Agent::config_builder().user_agent(USER_AGENT).build().into();
-		Self { agent, token, login: OnceLock::new() }
+		Self { agent, sign_in: RwLock::new(SignIn::new(token)) }
+	}
+
+	fn sign_in(&self) -> Arc<SignIn> {
+		Arc::clone(&self.sign_in.read().unwrap_or_else(PoisonError::into_inner))
+	}
+
+	/// Goes on with `token`, from signing in again.
+	pub fn replace_token(&self, token: String) {
+		*self.sign_in.write().unwrap_or_else(PoisonError::into_inner) = SignIn::new(token);
 	}
 
 	pub fn current_user(&self) -> Result<User, Error> {
@@ -424,11 +487,12 @@ impl Client {
 
 	/// The signed-in user's login, asked for once and then remembered.
 	pub fn login(&self) -> Result<String, Error> {
-		if let Some(login) = self.login.get() {
+		let sign_in = self.sign_in();
+		if let Some(login) = sign_in.login.get() {
 			return Ok(login.clone());
 		}
 		let login = self.current_user()?.login;
-		Ok(self.login.get_or_init(|| login).clone())
+		Ok(sign_in.login.get_or_init(|| login).clone())
 	}
 
 	/// Up to 10 people and organizations whose login matches `query`, best match first.
@@ -449,12 +513,7 @@ impl Client {
 			.authorize(self.agent.get(format!("{API_URL}/user")))
 			.header("Accept", "application/vnd.github+json")
 			.call()?;
-		let has_user_scope = response
-			.headers()
-			.get("X-OAuth-Scopes")
-			.and_then(|scopes| scopes.to_str().ok())
-			.is_some_and(|scopes| scopes.split(',').any(|scope| scope.trim() == "user"));
-		if !has_user_scope {
+		if !scopes(&response).iter().any(|scope| scope == "user") {
 			return Err(Error::NeedsProfileAccess);
 		}
 		Ok(response.body_mut().read_json()?)
@@ -671,6 +730,10 @@ impl Client {
 		.into_iter()
 		.filter_map(|(allowed, method)| allowed.then_some(method))
 		.collect();
+		let emails = commit_emails(
+			repository.viewer_possible_commit_emails.unwrap_or_default(),
+			repository.viewer_default_commit_email.as_deref(),
+		);
 		let Some(pull) = repository.pull_request else {
 			return Ok(PullRequestStatus::default());
 		};
@@ -690,6 +753,7 @@ impl Client {
 				open: pull.state == "OPEN",
 				allowed,
 				methods,
+				emails,
 				title: pull.title,
 				id: pull.id,
 				head_owner: pull.head_repository_owner.map(|owner| owner.login).unwrap_or_default(),
@@ -719,11 +783,7 @@ impl Client {
 			commit_body: commit.message.as_deref(),
 			author_email: commit.email.as_deref(),
 		};
-		let merged: MergeData = self.graphql(MERGE_MUTATION, MergeVariables { input }, "merge")?;
-		match merged.merge_pull_request {
-			Some(_) => Ok(()),
-			None => Err(Error::Refused("GitHub didn't merge the pull request.".to_owned())),
-		}
+		merge_outcome(self.ask_graphql(MERGE_MUTATION, MergeVariables { input }, "merge")?)
 	}
 
 	/// Deletes branch `branch` of `repo` (`owner/name`), as after merging it.
@@ -1014,16 +1074,26 @@ impl Client {
 	/// Asks GitHub's GraphQL API `query` with `variables`, for the `data` it answers with, or the
 	/// first error it gives instead. `what` names the query in the log.
 	fn graphql<D: DeserializeOwned>(&self, query: &str, variables: impl Serialize, what: &str) -> Result<D, Error> {
-		tracing::debug!(what, "asking GraphQL");
-		let response: GraphResponse<D> = self
-			.authorize(self.agent.post(format!("{API_URL}/graphql")))
-			.send_json(GraphRequest { query, variables })?
-			.body_mut()
-			.read_json()?;
+		let response: GraphResponse<D> = self.ask_graphql(query, variables, what)?;
 		response.data.ok_or_else(|| {
 			let message = response.errors.into_iter().next().map(|error| error.message);
 			Error::Graph(message.unwrap_or_else(|| format!("GitHub answered the {what} query with nothing")))
 		})
+	}
+
+	/// GitHub's whole answer to a GraphQL query, including any errors beside the data.
+	fn ask_graphql<D: DeserializeOwned>(
+		&self,
+		query: &str,
+		variables: impl Serialize,
+		what: &str,
+	) -> Result<GraphResponse<D>, Error> {
+		tracing::debug!(what, "asking GraphQL");
+		let mut response = self
+			.authorize(self.agent.post(format!("{API_URL}/graphql")))
+			.send_json(GraphRequest { query, variables })?;
+		let answer: GraphResponse<D> = response.body_mut().read_json()?;
+		Ok(GraphResponse { scopes: scopes(&response), ..answer })
 	}
 
 	/// One page of a list at `path`, with where the next page is, as GitHub's `Link` header says,
@@ -1106,13 +1176,18 @@ impl Client {
 	}
 
 	fn authorize<B>(&self, request: RequestBuilder<B>) -> RequestBuilder<B> {
-		request.header("Authorization", format!("Bearer {}", self.token)).header("X-GitHub-Api-Version", API_VERSION)
+		request
+			.header("Authorization", format!("Bearer {}", self.sign_in().token))
+			.header("X-GitHub-Api-Version", API_VERSION)
 	}
 }
 
 #[cfg(test)]
 mod tests {
-	use super::{query_value, restricting_organization};
+	use super::{
+		API_URL, GraphResponse, MergeData, commit_emails, merge_outcome, query_value, restricting_organization,
+	};
+	use crate::{Client, Error};
 
 	#[test]
 	fn a_query_value_keeps_only_unreserved_characters() {
@@ -1127,5 +1202,77 @@ mod tests {
 		assert_eq!(restricting_organization(restricted).as_deref(), Some("accessware"));
 		assert_eq!(restricting_organization(r#"{"message":"API rate limit exceeded"}"#), None);
 		assert_eq!(restricting_organization("not json"), None);
+	}
+
+	#[test]
+	fn a_commit_email_is_only_a_choice_between_several_the_default_first() {
+		let emails = |possible: &[&str], default| {
+			commit_emails(possible.iter().map(|&email| email.to_owned()).collect(), default)
+		};
+		assert_eq!(emails(&[], None), [""; 0]);
+		assert_eq!(emails(&["a@example.com"], Some("a@example.com")), [""; 0]);
+		assert_eq!(emails(&["a@example.com", "b@example.com"], None), ["a@example.com", "b@example.com"]);
+		assert_eq!(
+			emails(&["a@example.com", "b@example.com", "c@example.com"], Some("b@example.com")),
+			["b@example.com", "a@example.com", "c@example.com"]
+		);
+	}
+
+	#[test]
+	fn a_graphql_error_keeps_what_comes_beside_its_message() {
+		let answer =
+			r#"{"data":null,"errors":[{"type":"NOT_FOUND","path":["repository"],"message":"No such repository."}]}"#;
+		let response: GraphResponse<MergeData> = serde_json::from_str(answer).unwrap();
+		assert_eq!(response.errors[0].message, "No such repository.");
+		assert_eq!(response.errors[0].details.get("type"), Some(&"NOT_FOUND".into()));
+		assert!(response.errors[0].details.contains_key("path"));
+	}
+
+	#[test]
+	fn a_merge_only_needs_workflow_access_when_that_is_why_github_refused_it() {
+		let refusal = |kind: &str, message: &str, scopes: &[&str]| {
+			let answer = serde_json::json!({
+				"data": { "mergePullRequest": null },
+				"errors": [{ "type": kind, "message": message }],
+			});
+			let mut response: GraphResponse<MergeData> = serde_json::from_value(answer).unwrap();
+			response.scopes = scopes.iter().map(|&scope| scope.to_owned()).collect();
+			merge_outcome(response).unwrap_err()
+		};
+		let workflow = "refusing to update workflow `.github/workflows/build.yml` without `workflow` scope";
+		let error = refusal("FORBIDDEN", workflow, &["repo", "user"]);
+		assert!(matches!(&error, Error::NeedsWorkflowAccess(_)), "{error:?}");
+		assert_eq!(error.to_string(), workflow);
+		for error in [
+			refusal("FORBIDDEN", workflow, &["repo", "workflow"]),
+			refusal("UNPROCESSABLE", workflow, &["repo", "user"]),
+			refusal("FORBIDDEN", "Not allowed here.", &["repo", "user"]),
+		] {
+			assert!(matches!(&error, Error::Refused(_)), "{error:?}");
+		}
+	}
+
+	#[test]
+	fn a_replaced_token_takes_over_and_forgets_who_was_signed_in() {
+		let client = Client::new("first".to_owned());
+		client.sign_in().login.set("octocat".to_owned()).unwrap();
+		client.replace_token("second".to_owned());
+		let request = client.authorize(client.agent.get(API_URL));
+		assert_eq!(request.headers_ref().unwrap()["Authorization"], "Bearer second");
+		assert_eq!(client.sign_in().login.get(), None);
+	}
+
+	#[test]
+	fn a_refused_merge_says_why() {
+		let outcome = |answer: &str| {
+			let response: GraphResponse<MergeData> = serde_json::from_str(answer).unwrap();
+			merge_outcome(response).map_err(|error| error.to_string())
+		};
+		let refused = r#"{"data":{"mergePullRequest":null},"errors":[{"message":"The branch is out of date."}]}"#;
+		assert_eq!(outcome(refused), Err("The branch is out of date.".to_owned()));
+		let unexplained = r#"{"data":{"mergePullRequest":null}}"#;
+		assert_eq!(outcome(unexplained), Err("GitHub didn't merge the pull request.".to_owned()));
+		let merged = r#"{"data":{"mergePullRequest":{"pullRequest":{"merged":true}}}}"#;
+		assert_eq!(outcome(merged), Ok(()));
 	}
 }

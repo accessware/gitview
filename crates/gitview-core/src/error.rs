@@ -8,6 +8,10 @@ pub enum Error {
 	AccessDenied,
 	#[error("the sign-in does not allow editing your profile")]
 	NeedsProfileAccess,
+	/// GitHub refused a merge that changes workflow files, for want of the `workflow` scope, and
+	/// said so in these words.
+	#[error("{0}")]
+	NeedsWorkflowAccess(String),
 	#[error("sign-in was cancelled")]
 	Cancelled,
 	#[error("that link does not point at the GitHub API")]
