@@ -23,6 +23,8 @@ use crate::{
 	page::{At, Connection, Cursor, Kind, Page, link},
 };
 
+mod review;
+
 const API_URL: &str = "https://api.github.com";
 const API_VERSION: &str = "2022-11-28";
 // Asks GitHub to render the markdown for us, so bodies arrive as `body_html` with the links,
@@ -65,6 +67,11 @@ struct SocialAccountUrls<'a> {
 #[derive(Deserialize)]
 struct SearchResults<T> {
 	items: Vec<T>,
+}
+
+/// The owner and name in `repo`, written `owner/name`.
+fn owner_and_name(repo: &str) -> Result<(&str, &str), Error> {
+	repo.split_once('/').ok_or_else(|| Error::Graph(format!("{repo} isn't owner/name")))
 }
 
 /// `text` made safe to put in a URL's query, such as a branch named `fix/a+b`: every byte but
@@ -624,7 +631,7 @@ impl Client {
 	/// The pull requests commit `sha` of `repo` (`owner/name`) is in, and its checks, the ones
 	/// that failed first.
 	pub fn commit_activity(&self, repo: &str, sha: &str) -> Result<CommitActivity, Error> {
-		let (owner, name) = repo.split_once('/').ok_or_else(|| Error::Graph(format!("{repo} isn't owner/name")))?;
+		let (owner, name) = owner_and_name(repo)?;
 		let data: RepositoryData =
 			self.graphql(COMMIT_ACTIVITY_QUERY, CommitVariables { owner, name, oid: sha }, "commit activity")?;
 		let Some(commit) = data.repository.and_then(|repository| repository.object) else {
@@ -652,7 +659,7 @@ impl Client {
 	/// Where pull request `number` of `repo` (`owner/name`) stands: draft, review, conflicts, and
 	/// the checks on its newest commit, the ones that failed first.
 	pub fn pull_request_status(&self, repo: &str, number: u64) -> Result<PullRequestStatus, Error> {
-		let (owner, name) = repo.split_once('/').ok_or_else(|| Error::Graph(format!("{repo} isn't owner/name")))?;
+		let (owner, name) = owner_and_name(repo)?;
 		let data: PullRequestRepository = self.graphql(
 			PULL_REQUEST_STATUS_QUERY,
 			PullRequestVariables { owner, name, number },
@@ -1015,15 +1022,24 @@ impl Client {
 	/// first error it gives instead. `what` names the query in the log.
 	fn graphql<D: DeserializeOwned>(&self, query: &str, variables: impl Serialize, what: &str) -> Result<D, Error> {
 		tracing::debug!(what, "asking GraphQL");
-		let response: GraphResponse<D> = self
-			.authorize(self.agent.post(format!("{API_URL}/graphql")))
-			.send_json(GraphRequest { query, variables })?
-			.body_mut()
-			.read_json()?;
+		let response: GraphResponse<D> = self.post_graphql(query, variables)?;
 		response.data.ok_or_else(|| {
 			let message = response.errors.into_iter().next().map(|error| error.message);
 			Error::Graph(message.unwrap_or_else(|| format!("GitHub answered the {what} query with nothing")))
 		})
+	}
+
+	/// Sends `query` with `variables` to GitHub's GraphQL API, for its whole answer.
+	fn post_graphql<D: DeserializeOwned>(
+		&self,
+		query: &str,
+		variables: impl Serialize,
+	) -> Result<GraphResponse<D>, Error> {
+		Ok(self
+			.authorize(self.agent.post(format!("{API_URL}/graphql")))
+			.send_json(GraphRequest { query, variables })?
+			.body_mut()
+			.read_json()?)
 	}
 
 	/// One page of a list at `path`, with where the next page is, as GitHub's `Link` header says,
