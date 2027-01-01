@@ -261,5 +261,32 @@ While Gitview runs, also when it's hidden, it checks for new GitHub notification
 
 ## Changelog
 
+### Version 0.2.0
+#### New
+- Review pull requests. The `Files...` button on a pull request's thread shows its changes and review comments. You can comment on lines or whole files, suggest changes, reply, resolve threads, and submit your review.
+- Merge pull requests, from their thread or the `Actions` menu. You choose the merge method, and the commit's title, message, and email.
+- Open issues with `Ctrl+N` on a repository, or with `New issue...` in its dialog.
+- Edit issues, pull requests, and comments with the `Edit...` button in a thread.
+- Desktop notifications show new GitHub notifications, also when Gitview is hidden. Click one to open it. You can turn them off on the Display page of the settings.
+- Type `@` in a comment or an issue to get suggestions of people to mention.
+- Repositories have a Releases section. You can read the notes of each release and download its files.
+- A pull request's thread says whether it's a draft, its review, whether it has conflicts, and how its checks went. The `Checks...` button lists the checks.
+- A commit's details have its full SHA, committer, parents, signature, pull requests, and checks. Commit lists say when checks failed or are still running.
+- Assigned to me can list only issues or only pull requests, from the `Filter` menu.
+- The rows in the repository and user dialogs have a context menu, with `Copy SHA` on commits.
+- `Ctrl+Shift+S` stars or unstars a repository, and `Ctrl+Shift+W` watches or unwatches it.
+
+#### Changed
+- Notifications say why you got them in plain words, such as `your review requested`, and give the number of the issue or pull request.
+- Repositories say their language, stars, and forks.
+- If you changed the template for notifications, check it. `kind` is now lowercase, and `reason` has new values. See [Templates](#templates).
+- When GitHub refuses a comment, Gitview says why.
+
+#### Fixed
+- Gitview no longer freezes when you open a repository with many branches.
+- Gitview starts on the first view in your order, not always on Notifications.
+- Signing out no longer resets your sort, filter, and list order until you restart.
+- Screen readers can read Gitview's version with their version command.
+
 ### Version 0.1.0
 - The first release of Gitview, a GitHub client for Windows.

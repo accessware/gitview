@@ -1097,7 +1097,7 @@ dependencies = [
 
 [[package]]
 name = "gitview"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "doorbell",
@@ -1124,7 +1124,7 @@ dependencies = [
 
 [[package]]
 name = "gitview-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ego-tree",
  "scraper",
