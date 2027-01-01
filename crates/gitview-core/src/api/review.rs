@@ -448,7 +448,7 @@ impl Client {
 	/// gives. `what` names it in the log.
 	fn mutate_for<D: DeserializeOwned>(&self, mutation: &str, input: impl Serialize, what: &str) -> Result<D, Error> {
 		tracing::info!(what, "changing a review");
-		let response: GraphResponse<D> = self.post_graphql(mutation, Input { input })?;
+		let response: GraphResponse<D> = self.ask_graphql(mutation, Input { input }, what)?;
 		match (response.errors.into_iter().next(), response.data) {
 			(Some(error), _) => Err(Error::Graph(error.message)),
 			(None, Some(data)) => Ok(data),

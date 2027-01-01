@@ -245,6 +245,7 @@ fn load_branches(
 	});
 	spawn_for(&dialog, async move {
 		let fetched = fetch.await;
+		choice.freeze();
 		choice.clear();
 		match fetched {
 			Ok((default, branches)) => {
@@ -264,6 +265,7 @@ fn load_branches(
 				choice.append("Could not load branches");
 			}
 		}
+		choice.thaw();
 		choice.set_selection(0);
 	});
 }

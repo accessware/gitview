@@ -141,64 +141,6 @@ pub fn arrange(order: &[String], hidden: &[String]) -> Vec<(View, bool)> {
 	views.into_iter().map(|view| (view, !hidden.iter().any(|id| id == view.id()))).collect()
 }
 
-#[cfg(test)]
-mod tests {
-	use std::collections::BTreeMap;
-
-	use super::{Filter, Sort, View, arrange, issue_kind_id, saved_issue_kind};
-
-	#[test]
-	fn the_assigned_kind_is_saved_and_read_back_and_defaults_to_both() {
-		use gitview_core::models::IssueKind;
-		for kind in [IssueKind::Both, IssueKind::Issues, IssueKind::PullRequests] {
-			assert_eq!(saved_issue_kind(Some(issue_kind_id(kind))), kind);
-		}
-		assert_eq!(issue_kind_id(IssueKind::PullRequests), "pull_requests");
-		assert_eq!(saved_issue_kind(Some("discussions")), IssueKind::Both);
-		assert_eq!(saved_issue_kind(None), IssueKind::Both);
-	}
-
-	#[test]
-	fn a_saved_sort_is_used_only_when_the_view_offers_it() {
-		let saved = BTreeMap::from([
-			("starred".to_owned(), "updated".to_owned()),
-			("repositories".to_owned(), "comments".to_owned()),
-		]);
-		assert_eq!(View::Starred.saved_sort(&saved), Sort::Updated);
-		assert_eq!(View::Repositories.saved_sort(&saved), Sort::Updated);
-		assert_eq!(View::Assigned.saved_sort(&saved), Sort::Updated);
-		assert_eq!(View::Starred.saved_sort(&BTreeMap::new()), Sort::Starred);
-	}
-
-	#[test]
-	fn a_saved_filter_is_used_only_when_the_view_offers_it() {
-		let saved = BTreeMap::from([
-			("repositories".to_owned(), "private".to_owned()),
-			("notifications".to_owned(), "closed".to_owned()),
-		]);
-		assert_eq!(View::Repositories.saved_filter(&saved), Filter::Private);
-		assert_eq!(View::Notifications.saved_filter(&saved), Filter::Unread);
-		assert_eq!(View::Assigned.saved_filter(&saved), Filter::Open);
-		assert_eq!(View::Starred.saved_filter(&saved), Filter::All);
-	}
-
-	fn ids(ids: &[&str]) -> Vec<String> {
-		ids.iter().map(|id| (*id).to_owned()).collect()
-	}
-
-	#[test]
-	fn no_settings_shows_every_view_in_the_usual_order() {
-		assert_eq!(arrange(&[], &[]), View::ALL.map(|view| (view, true)).to_vec());
-	}
-
-	#[test]
-	fn the_chosen_order_comes_first_and_unknown_ids_are_ignored() {
-		let arranged = arrange(&ids(&["starred", "gone", "notifications", "starred"]), &ids(&["notifications"]));
-		assert_eq!(arranged[..3], [(View::Starred, true), (View::Notifications, false), (View::Repositories, true)]);
-		assert_eq!(arranged.len(), View::COUNT);
-	}
-}
-
 /// An order a view can be sorted in. Which ones a view offers is up to [`View::sorts`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sort {
@@ -336,4 +278,62 @@ pub fn saved_issue_kind(id: Option<&str>) -> IssueKind {
 /// What the settings file calls `kind`.
 pub fn issue_kind_id(kind: IssueKind) -> &'static str {
 	ISSUE_KINDS.iter().find(|(each, _, _)| *each == kind).map_or("both", |(_, _, name)| name)
+}
+
+#[cfg(test)]
+mod tests {
+	use std::collections::BTreeMap;
+
+	use super::{Filter, Sort, View, arrange, issue_kind_id, saved_issue_kind};
+
+	#[test]
+	fn the_assigned_kind_is_saved_and_read_back_and_defaults_to_both() {
+		use gitview_core::models::IssueKind;
+		for kind in [IssueKind::Both, IssueKind::Issues, IssueKind::PullRequests] {
+			assert_eq!(saved_issue_kind(Some(issue_kind_id(kind))), kind);
+		}
+		assert_eq!(issue_kind_id(IssueKind::PullRequests), "pull_requests");
+		assert_eq!(saved_issue_kind(Some("discussions")), IssueKind::Both);
+		assert_eq!(saved_issue_kind(None), IssueKind::Both);
+	}
+
+	#[test]
+	fn a_saved_sort_is_used_only_when_the_view_offers_it() {
+		let saved = BTreeMap::from([
+			("starred".to_owned(), "updated".to_owned()),
+			("repositories".to_owned(), "comments".to_owned()),
+		]);
+		assert_eq!(View::Starred.saved_sort(&saved), Sort::Updated);
+		assert_eq!(View::Repositories.saved_sort(&saved), Sort::Updated);
+		assert_eq!(View::Assigned.saved_sort(&saved), Sort::Updated);
+		assert_eq!(View::Starred.saved_sort(&BTreeMap::new()), Sort::Starred);
+	}
+
+	#[test]
+	fn a_saved_filter_is_used_only_when_the_view_offers_it() {
+		let saved = BTreeMap::from([
+			("repositories".to_owned(), "private".to_owned()),
+			("notifications".to_owned(), "closed".to_owned()),
+		]);
+		assert_eq!(View::Repositories.saved_filter(&saved), Filter::Private);
+		assert_eq!(View::Notifications.saved_filter(&saved), Filter::Unread);
+		assert_eq!(View::Assigned.saved_filter(&saved), Filter::Open);
+		assert_eq!(View::Starred.saved_filter(&saved), Filter::All);
+	}
+
+	fn ids(ids: &[&str]) -> Vec<String> {
+		ids.iter().map(|id| (*id).to_owned()).collect()
+	}
+
+	#[test]
+	fn no_settings_shows_every_view_in_the_usual_order() {
+		assert_eq!(arrange(&[], &[]), View::ALL.map(|view| (view, true)).to_vec());
+	}
+
+	#[test]
+	fn the_chosen_order_comes_first_and_unknown_ids_are_ignored() {
+		let arranged = arrange(&ids(&["starred", "gone", "notifications", "starred"]), &ids(&["notifications"]));
+		assert_eq!(arranged[..3], [(View::Starred, true), (View::Notifications, false), (View::Repositories, true)]);
+		assert_eq!(arranged.len(), View::COUNT);
+	}
 }

@@ -7,7 +7,7 @@ use std::{
 	},
 };
 
-use gitview_core::auth;
+use gitview_core::{Client, auth};
 use wx_utils::{
 	dialog_padding,
 	tasks::{background_blocking, spawn_for},
@@ -18,9 +18,31 @@ use wxdragon::{
 	utils::{BrowserLaunchFlags, launch_default_browser},
 };
 
-use crate::ui::notice;
+use crate::{token, ui::notice};
 
 const TITLE: &str = "Sign In to GitHub";
+
+/// Signs in again to pick up scopes added since, and lets `client` go on with the new sign-in.
+/// Returns whether the user did. Cancelling keeps the old sign-in.
+pub fn sign_in_again(parent: &dyn WxWidget, client: &Client) -> bool {
+	let Some(token) = show_sign_in_dialog(parent) else {
+		return false;
+	};
+	save_token(parent, &token);
+	client.replace_token(token);
+	true
+}
+
+/// Saves `token` for next time, or says that it couldn't.
+pub fn save_token(parent: &dyn WxWidget, token: &str) {
+	if let Err(error) = token::save(token) {
+		notice::warning(
+			parent,
+			format!("Gitview could not save your sign-in, so you will need to sign in again next time. {error}"),
+			"Sign-In Not Saved",
+		);
+	}
+}
 
 /// Returns the new access token, or `None` when the user cancels or sign-in fails.
 pub fn show_sign_in_dialog(parent: &dyn WxWidget) -> Option<String> {

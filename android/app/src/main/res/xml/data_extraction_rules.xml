@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The sign-in is encrypted with a key that never leaves this device, so a copy elsewhere couldn't read it. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="sign_in.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="sign_in.xml" />
+    </device-transfer>
+</data-extraction-rules>

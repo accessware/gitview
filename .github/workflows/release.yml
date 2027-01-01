@@ -65,7 +65,10 @@ jobs:
     - name: Find the locked wxdragon-sys
       id: wxdragon
       shell: bash
-      run: echo "hash=$(awk '/^name = "wxdragon-sys"/{f=1} f&&/^$/{exit} f' Cargo.lock | grep -E '^(version|source|checksum) ' | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      run: |
+        echo "hash=$(awk '/^name = "wxdragon-sys"/{f=1} f&&/^$/{exit} f' Cargo.lock | grep -E '^(version|source|checksum) ' | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+        # CMake's cache and the libraries it built only work in the folder they were made in, and runner images move it.
+        echo "folder=$(printf '%s' "$GITHUB_WORKSPACE" | sha256sum | cut -c1-8)" >> "$GITHUB_OUTPUT"
     # wxdragon-sys downloads the wxWidgets release it's built for into an empty WXWIDGETS_DIR, so the source only changes with it.
     - name: Cache wxWidgets source
       uses: actions/cache@v6
@@ -76,7 +79,7 @@ jobs:
     - name: Cache Rust dependencies
       uses: Swatinem/rust-cache@v2
       with:
-        shared-key: release-windows-${{ matrix.arch }}-wx-${{ steps.wxdragon.outputs.hash }}-msvc${{ env.VCToolsVersion }}
+        shared-key: release-windows-${{ matrix.arch }}-wx-${{ steps.wxdragon.outputs.hash }}-msvc${{ env.VCToolsVersion }}-${{ steps.wxdragon.outputs.folder }}
         save-if: false
     # After the Rust cache, since post steps run in reverse.
     - name: Cache wxWidgets build
@@ -86,7 +89,7 @@ jobs:
           target/release/wxwidgets_cmake_build
           target/release/wxdragon_sys_cmake_build
         # CMake keeps the toolset's linker path, which a runner image with a newer MSVC no longer has.
-        key: wx-cmake-release-${{ runner.os }}-${{ matrix.arch }}-${{ steps.wxdragon.outputs.hash }}-msvc${{ env.VCToolsVersion }}
+        key: wx-cmake-release-${{ runner.os }}-${{ matrix.arch }}-${{ steps.wxdragon.outputs.hash }}-msvc${{ env.VCToolsVersion }}-${{ steps.wxdragon.outputs.folder }}
     # A hit on the Rust cache with a miss on this one would leave wxdragon-sys counted as built with its libraries gone.
     - name: Rebuild wxdragon-sys if its CMake output is missing
       shell: pwsh

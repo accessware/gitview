@@ -2,6 +2,8 @@ pub mod api;
 pub mod auth;
 pub mod diff;
 mod error;
+#[cfg(feature = "uniffi")]
+pub mod ffi;
 mod html_text;
 pub mod models;
 mod page;
