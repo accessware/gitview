@@ -14,11 +14,14 @@ use crate::template::{self, Kind};
 pub fn repository_label(repository: &Repository) -> String {
 	let context = context! {
 		name => &repository.full_name,
-		description => repository.description.as_deref().unwrap_or_default(),
+		// More follows it, so a full stop at its end goes.
+		description => repository.description.as_deref().unwrap_or_default().trim().trim_end_matches('.'),
 		private => repository.private,
 		fork => repository.fork,
 		archived => repository.archived,
+		language => repository.language.as_deref().unwrap_or_default(),
 		stars => repository.stargazers_count,
+		forks => repository.forks_count,
 		open_issues => repository.open_issues_count,
 	};
 	template::render(Kind::Repository, &context)

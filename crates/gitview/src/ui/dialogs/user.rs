@@ -53,11 +53,11 @@ impl FeedSection for Section {
 
 	fn empty_message(self) -> &'static str {
 		match self {
-			Self::Profile => "No profile.",
-			Self::Repositories => "No public repositories.",
-			Self::Starred => "Nothing starred.",
-			Self::Followers => "No followers.",
-			Self::Following => "Not following anyone.",
+			Self::Profile => "No profile",
+			Self::Repositories => "No public repositories",
+			Self::Starred => "Nothing starred",
+			Self::Followers => "No followers",
+			Self::Following => "Not following anyone",
 		}
 	}
 

@@ -142,12 +142,13 @@ A template sets what each kind of row says. A template is text with fields in do
 
 ### Notifications
 - `repository`: the repository it's in, such as `accessware/gitview`.
+- `number`: the number of the issue or pull request, without the `#`. It's empty for anything else.
 - `title`: what it's about, such as an issue's title.
-- `kind`: what kind of thing it's about, such as `Issue`, `Pull request`, or `Release`.
-- `reason`: why you got it, such as `mention` or `subscribed`.
+- `kind`: what kind of thing it's about, such as `issue`, `pull request`, or `release`.
+- `reason`: why you got it, such as `you were mentioned` or `your review requested`. It's `watching` when you got it only because you watch the repository.
 - `unread`: whether you haven't read it.
 
-Default: `{{ repository }}: {{ title }}. {{ kind }}, {{ reason }}`
+Default, which doesn't mention `watching`: `{{ repository }}: {% if number %}#{{ number }} {% endif %}{{ title }}, {{ kind }}{% if reason != "watching" %}, {{ reason }}{% endif %}`
 
 ### Repositories
 - `name`: its owner and name, such as `accessware/gitview`.
@@ -155,10 +156,12 @@ Default: `{{ repository }}: {{ title }}. {{ kind }}, {{ reason }}`
 - `private`: whether it's private.
 - `fork`: whether it's a fork.
 - `archived`: whether it's archived, and so read-only.
+- `language`: the language most of it is written in, or nothing.
 - `stars`: how many people starred it.
+- `forks`: how many forks it has.
 - `open_issues`: how many issues and pull requests are open.
 
-Default: `{{ name }}{% if description %}: {{ description }}{% endif %}{% if private %}, private{% endif %}{% if fork %}, fork{% endif %}{% if archived %}, archived{% endif %}`
+Default, which leaves out counts of zero: `{{ name }}{% if description %}: {{ description }}{% endif %}{% if private %}, private{% endif %}{% if fork %}, fork{% endif %}{% if archived %}, archived{% endif %}{% if language %}, {{ language }}{% endif %}{% if stars %}, {{ stars }} star{% if stars != 1 %}s{% endif %}{% endif %}{% if forks %}, {{ forks }} fork{% if forks != 1 %}s{% endif %}{% endif %}`
 
 ### Issues and Pull Requests
 - `repository`: the repository it's in. It's empty in the repository's own dialog, where every row has the same one.

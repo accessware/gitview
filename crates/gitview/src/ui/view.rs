@@ -69,8 +69,8 @@ impl View {
 	/// issues, pull requests, or both.
 	pub const fn empty_message_for(self, kind: IssueKind) -> &'static str {
 		match (self, kind) {
-			(Self::Assigned, IssueKind::Issues) => "No issues assigned to you.",
-			(Self::Assigned, IssueKind::PullRequests) => "No pull requests assigned to you.",
+			(Self::Assigned, IssueKind::Issues) => "No issues assigned to you",
+			(Self::Assigned, IssueKind::PullRequests) => "No pull requests assigned to you",
 			_ => self.empty_message(),
 		}
 	}
@@ -102,12 +102,12 @@ impl View {
 
 	pub const fn empty_message(self) -> &'static str {
 		match self {
-			Self::Notifications => "No notifications.",
-			Self::Repositories => "No repositories.",
-			Self::Starred => "No starred repositories.",
-			Self::Watched => "You aren't watching any repositories.",
-			Self::Assigned => "Nothing assigned to you.",
-			Self::ReviewRequested => "No reviews requested from you.",
+			Self::Notifications => "No notifications",
+			Self::Repositories => "No repositories",
+			Self::Starred => "No starred repositories",
+			Self::Watched => "You aren't watching any repositories",
+			Self::Assigned => "Nothing assigned to you",
+			Self::ReviewRequested => "No reviews requested from you",
 		}
 	}
 

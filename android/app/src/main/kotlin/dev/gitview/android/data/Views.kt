@@ -16,29 +16,29 @@ enum class View(
 	val sorts: List<Sort>,
 	val emptyMessage: String,
 ) {
-	Notifications("notifications", "Notifications", listOf(Filter.Unread, Filter.All), emptyList(), "No notifications."),
+	Notifications("notifications", "Notifications", listOf(Filter.Unread, Filter.All), emptyList(), "No notifications"),
 	Repositories(
 		"repositories",
 		"Repositories",
 		listOf(Filter.All, Filter.Owned, Filter.Public, Filter.Private),
 		listOf(Sort.Updated, Sort.Pushed, Sort.Created, Sort.Name),
-		"No repositories.",
+		"No repositories",
 	),
-	Starred("starred", "Starred", emptyList(), listOf(Sort.Starred, Sort.Updated), "No starred repositories."),
-	Watched("watched", "Watching", emptyList(), emptyList(), "You aren't watching any repositories."),
+	Starred("starred", "Starred", emptyList(), listOf(Sort.Starred, Sort.Updated), "No starred repositories"),
+	Watched("watched", "Watching", emptyList(), emptyList(), "You aren't watching any repositories"),
 	Assigned(
 		"assigned",
 		"Assigned to me",
 		listOf(Filter.Open, Filter.Closed, Filter.All),
 		listOf(Sort.Updated, Sort.Opened, Sort.Comments),
-		"Nothing assigned to you.",
+		"Nothing assigned to you",
 	),
 	ReviewRequested(
 		"review_requested",
 		"Review requested",
 		listOf(Filter.Open, Filter.Closed, Filter.All),
 		listOf(Sort.Updated, Sort.Opened, Sort.Comments),
-		"No reviews requested from you.",
+		"No reviews requested from you",
 	),
 	;
 
@@ -47,8 +47,8 @@ enum class View(
 
 	// What the list says when it's empty, which in Assigned to me depends on the kind it lists.
 	fun emptyMessageFor(kind: IssueKind): String = when {
-		this == Assigned && kind == IssueKind.Issues -> "No issues assigned to you."
-		this == Assigned && kind == IssueKind.PullRequests -> "No pull requests assigned to you."
+		this == Assigned && kind == IssueKind.Issues -> "No issues assigned to you"
+		this == Assigned && kind == IssueKind.PullRequests -> "No pull requests assigned to you"
 		else -> emptyMessage
 	}
 

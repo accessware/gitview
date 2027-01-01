@@ -63,12 +63,12 @@ import uniffi.gitview.StateFilter
 // The sections of a repository, in the desktop's order. Open issues and pull requests share one
 // feed and closed ones another; closed ones and releases load when first chosen.
 enum class RepositorySection(val title: String, val emptyMessage: String) {
-	Commits("Commits", "No commits."),
-	Issues("Issues", "No open issues."),
-	PullRequests("Pull requests", "No open pull requests."),
-	ClosedIssues("Closed issues", "No closed issues."),
-	ClosedPullRequests("Closed pull requests", "No closed pull requests."),
-	Releases("Releases", "No releases."),
+	Commits("Commits", "No commits"),
+	Issues("Issues", "No open issues"),
+	PullRequests("Pull requests", "No open pull requests"),
+	ClosedIssues("Closed issues", "No closed issues"),
+	ClosedPullRequests("Closed pull requests", "No closed pull requests"),
+	Releases("Releases", "No releases"),
 	;
 
 	val closed get() = this == ClosedIssues || this == ClosedPullRequests

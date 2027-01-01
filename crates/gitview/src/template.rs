@@ -49,11 +49,18 @@ impl Kind {
 	/// The template it has until the user changes it.
 	pub const fn default_template(self) -> &'static str {
 		match self {
-			Self::Notification => "{{ repository }}: {{ title }}. {{ kind }}, {{ reason }}",
-			Self::Repository => {
-				"{{ name }}{% if description %}: {{ description }}{% endif %}{% if private %}, private{% endif %}{% if \
-				 fork %}, fork{% endif %}{% if archived %}, archived{% endif %}"
-			}
+			// Most notifications come from watching a repository, so that goes unsaid.
+			Self::Notification => concat!(
+				"{{ repository }}: {% if number %}#{{ number }} {% endif %}{{ title }}, {{ kind }}",
+				"{% if reason != \"watching\" %}, {{ reason }}{% endif %}",
+			),
+			Self::Repository => concat!(
+				"{{ name }}{% if description %}: {{ description }}{% endif %}{% if private %}, private{% endif %}",
+				"{% if fork %}, fork{% endif %}{% if archived %}, archived{% endif %}",
+				"{% if language %}, {{ language }}{% endif %}",
+				"{% if stars %}, {{ stars }} star{% if stars != 1 %}s{% endif %}{% endif %}",
+				"{% if forks %}, {{ forks }} fork{% if forks != 1 %}s{% endif %}{% endif %}",
+			),
 			// A repository's own dialog leaves out the repository, and the kind its section says.
 			Self::Issue => {
 				"{% if repository %}{{ repository }}: #{{ number }} {{ title }}, {{ kind }} by {% else %}#{{ number }} \
@@ -162,6 +169,39 @@ mod tests {
 		let post =
 			context! { opening => false, author => "trypsynth", time => "Nov 17, 2026 at 1:00 PM", text => "Done." };
 		assert_eq!(render(Kind::Post, &post), "trypsynth commented on Nov 17, 2026 at 1:00 PM:\nDone.");
+	}
+
+	#[test]
+	fn a_notification_gives_its_reason_unless_it_is_only_watching() {
+		use_templates(Templates::default());
+		let pull = |reason: &str| {
+			context! {
+				repository => "accessware/gitview", number => 25, title => "Lock file maintenance",
+				kind => "pull request", reason,
+			}
+		};
+		let row = "accessware/gitview: #25 Lock file maintenance, pull request";
+		assert_eq!(render(Kind::Notification, &pull("watching")), row);
+		assert_eq!(render(Kind::Notification, &pull("your review requested")), format!("{row}, your review requested"));
+		let release = context! {
+			repository => "accessware/gitview", number => None::<u64>, title => "Version 0.1.0", kind => "release",
+			reason => "watching",
+		};
+		assert_eq!(render(Kind::Notification, &release), "accessware/gitview: Version 0.1.0, release");
+	}
+
+	#[test]
+	fn a_repository_gives_its_language_and_counts_but_no_zeros() {
+		use_templates(Templates::default());
+		let repository = |language: &str, stars: u64, forks: u64| {
+			context! { name => "accessware/libchm", private => true, language, stars, forks }
+		};
+		assert_eq!(
+			render(Kind::Repository, &repository("Rust", 5, 1)),
+			"accessware/libchm, private, Rust, 5 stars, 1 fork"
+		);
+		assert_eq!(render(Kind::Repository, &repository("", 1, 2)), "accessware/libchm, private, 1 star, 2 forks");
+		assert_eq!(render(Kind::Repository, &repository("", 0, 0)), "accessware/libchm, private");
 	}
 
 	#[test]

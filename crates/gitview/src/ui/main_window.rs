@@ -71,7 +71,7 @@ const EXIT_TRIES: u32 = 20;
 /// How long Exit lets a dialog take to close before asking the next.
 #[cfg(not(target_os = "macos"))]
 const EXIT_WAIT: Duration = Duration::from_millis(100);
-/// The key of the row a list shows in place of items, such as "No notifications.". It is always
+/// The key of the row a list shows in place of items, such as "No notifications". It is always
 /// the only row, so it cannot be mistaken for an item's key.
 const MESSAGE_KEY: &str = "";
 
@@ -1566,10 +1566,10 @@ impl MainWindow {
 			return;
 		}
 		let meta = format!(
-			"{} in {}. {}.",
+			"{} in {}, {}.",
 			kind_label(&notification.subject.kind),
 			notification.repository.full_name,
-			notification.reason.replace('_', " "),
+			notification.reason_text(),
 		);
 		dialogs::open_subject(
 			self.frame,
@@ -1722,8 +1722,9 @@ fn notification_label(notification: &Notification) -> String {
 	let context = minijinja::context! {
 		repository => &notification.repository.full_name,
 		title => notification.subject.title.trim_end_matches('.'),
-		kind => kind_label(&notification.subject.kind),
-		reason => notification.reason.replace('_', " "),
+		kind => kind_label(&notification.subject.kind).to_lowercase(),
+		number => notification.issue_number(),
+		reason => notification.reason_text(),
 		unread => notification.unread,
 	};
 	template::render(template::Kind::Notification, &context)

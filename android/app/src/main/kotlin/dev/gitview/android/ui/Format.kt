@@ -13,10 +13,13 @@ import java.util.Locale
 
 fun repositoryLabel(repository: Repository): String = buildString {
 	append(repository.fullName)
-	repository.description?.takeIf { it.isNotBlank() }?.let { append(": ").append(it) }
+	repository.description?.trim()?.trimEnd('.')?.takeIf { it.isNotEmpty() }?.let { append(": ").append(it) }
 	if (repository.`private`) append(", private")
 	if (repository.fork) append(", fork")
 	if (repository.archived) append(", archived")
+	repository.language?.takeIf { it.isNotEmpty() }?.let { append(", ").append(it) }
+	if (repository.stars > 0uL) append(", ").append(count(repository.stars, "star", "stars"))
+	if (repository.forks > 0uL) append(", ").append(count(repository.forks, "fork", "forks"))
 }
 
 // What a notification is about, as a list says it, such as "Pull request".
@@ -27,9 +30,13 @@ fun notificationKind(kind: String): String = when (kind) {
 	else -> kind
 }
 
-fun notificationLabel(notification: Notification): String =
-	"${notification.repository}: ${notification.title.trimEnd('.')}. " +
-		"${notificationKind(notification.kind)}, ${notification.reason.replace('_', ' ')}"
+// Most notifications come from watching a repository, so that goes unsaid.
+fun notificationLabel(notification: Notification): String = buildString {
+	append(notification.repository).append(": ")
+	notification.number?.let { append("#$it ") }
+	append(notification.title.trimEnd('.')).append(", ").append(notificationKind(notification.kind).lowercase())
+	if (notification.reason != "watching") append(", ").append(notification.reason)
+}
 
 // Checks that passed go unsaid, or every commit of a repository with CI would say so.
 fun commitLabel(commit: Commit): String = buildString {

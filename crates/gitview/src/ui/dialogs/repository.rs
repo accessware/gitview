@@ -62,12 +62,12 @@ impl FeedSection for Section {
 
 	fn empty_message(self) -> &'static str {
 		match self {
-			Self::Commits => "No commits.",
-			Self::Issues => "No open issues.",
-			Self::PullRequests => "No open pull requests.",
-			Self::ClosedIssues => "No closed issues.",
-			Self::ClosedPullRequests => "No closed pull requests.",
-			Self::Releases => "No releases.",
+			Self::Commits => "No commits",
+			Self::Issues => "No open issues",
+			Self::PullRequests => "No open pull requests",
+			Self::ClosedIssues => "No closed issues",
+			Self::ClosedPullRequests => "No closed pull requests",
+			Self::Releases => "No releases",
 		}
 	}
 }

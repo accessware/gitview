@@ -361,7 +361,10 @@ pub struct Repository {
 	pub archived: bool,
 	pub default_branch: String,
 	pub stars: u64,
+	pub forks: u64,
 	pub open_issues: u64,
+	/// The language most of it is written in, when GitHub can tell.
+	pub language: Option<String>,
 }
 
 impl From<models::Repository> for Repository {
@@ -375,7 +378,9 @@ impl From<models::Repository> for Repository {
 			archived: repository.archived,
 			default_branch: repository.default_branch,
 			stars: repository.stargazers_count,
+			forks: repository.forks_count,
 			open_issues: repository.open_issues_count,
+			language: repository.language,
 		}
 	}
 }
@@ -456,6 +461,7 @@ impl From<models::Comment> for Comment {
 pub struct Notification {
 	pub id: String,
 	pub unread: bool,
+	/// Why the user got it, in words, such as `you were mentioned`.
 	pub reason: String,
 	pub title: String,
 	/// What it's about, such as `Issue`, `PullRequest` or `Release`.
@@ -477,9 +483,9 @@ impl From<models::Notification> for Notification {
 			number: notification.issue_number(),
 			pull_request: notification.is_pull_request(),
 			html_url: notification.issue_url(),
+			reason: notification.reason_text(),
 			id: notification.id,
 			unread: notification.unread,
-			reason: notification.reason,
 			title: notification.subject.title,
 			kind: notification.subject.kind,
 			repository: notification.repository.full_name,

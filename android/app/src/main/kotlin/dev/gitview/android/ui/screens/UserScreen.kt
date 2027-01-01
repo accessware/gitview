@@ -198,10 +198,10 @@ fun UserScreen(app: AppViewModel, login: String) {
 						HorizontalDivider()
 					}
 				}
-				UserSection.Repositories -> RepositoryList(app, vm.repositories, "No repositories.")
-				UserSection.Starred -> RepositoryList(app, vm.starred, "No starred repositories.")
-				UserSection.Followers -> PersonList(app, vm.followers, "No followers.")
-				UserSection.Following -> PersonList(app, vm.following, "Not following anyone.")
+				UserSection.Repositories -> RepositoryList(app, vm.repositories, "No repositories")
+				UserSection.Starred -> RepositoryList(app, vm.starred, "No starred repositories")
+				UserSection.Followers -> PersonList(app, vm.followers, "No followers")
+				UserSection.Following -> PersonList(app, vm.following, "Not following anyone")
 			}
 		}
 	}

@@ -197,8 +197,7 @@ fun openNotification(app: AppViewModel, notification: Notification) {
 	app.launch {
 		val subject = app.call { it.subject(url) } ?: return@launch
 		val meta =
-			"${notificationKind(notification.kind)} in ${notification.repository}. " +
-				"${notification.reason.replace('_', ' ')}."
+			"${notificationKind(notification.kind)} in ${notification.repository}, ${notification.reason}."
 		app.openRoute(Route.Page(subject.heading, meta, subject.bodyHtml))
 	}
 }

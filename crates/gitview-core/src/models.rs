@@ -102,7 +102,13 @@ pub struct Repository {
 	#[serde(default)]
 	pub default_branch: String,
 	pub stargazers_count: u64,
+	#[serde(default)]
+	pub forks_count: u64,
+	/// How many issues and pull requests are open.
 	pub open_issues_count: u64,
+	/// The language most of it is written in, when GitHub can tell.
+	#[serde(default)]
+	pub language: Option<String>,
 }
 
 /// A branch of a repository.
@@ -504,6 +510,27 @@ impl Notification {
 		let number = self.issue_number()?;
 		let kind = if self.is_pull_request() { "pull" } else { "issues" };
 		Some(format!("https://github.com/{}/{kind}/{number}", self.repository.full_name))
+	}
+
+	/// Why the user got it, in words. GitHub's `subscribed` means no more than that they watch the
+	/// repository. A reason not known here reads as GitHub names it.
+	#[must_use]
+	pub fn reason_text(&self) -> String {
+		match self.reason.as_str() {
+			"approval_requested" => "your approval requested",
+			"assign" => "assigned to you",
+			"author" => "opened by you",
+			"ci_activity" => "your workflow run",
+			"comment" => "you commented",
+			"manual" => "you subscribed",
+			"mention" => "you were mentioned",
+			"review_requested" => "your review requested",
+			"state_change" => "you changed its state",
+			"subscribed" => "watching",
+			"team_mention" => "your team was mentioned",
+			other => return other.replace('_', " "),
+		}
+		.to_owned()
 	}
 }
 
