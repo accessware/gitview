@@ -248,6 +248,23 @@ struct State {
 	announcement: Option<String>,
 }
 
+impl State {
+	/// What's left once the user signs out: what belongs to the account goes, and how they have the
+	/// window set up stays.
+	fn signed_out(self) -> Self {
+		Self {
+			arrangement: self.arrangement,
+			view: self.view,
+			lists: self.lists,
+			filters: self.filters,
+			assigned_kind: self.assigned_kind,
+			repository_filters: self.repository_filters,
+			sorts: self.sorts,
+			..Self::default()
+		}
+	}
+}
+
 /// An issue Gitview closed or reopened. Assigned and Review requested come from GitHub's search,
 /// which takes a while to catch up, so for a time they are corrected by hand.
 struct IssueChange {
@@ -688,12 +705,8 @@ impl MainWindow {
 		tracing::info!("signing out");
 		self.poll_timer.stop();
 		token::delete();
-		{
-			// What belongs to the account goes; how the window is laid out stays.
-			let mut state = self.state.borrow_mut();
-			let arrangement = std::mem::take(&mut state.arrangement);
-			*state = State { arrangement, view: state.view, ..State::default() };
-		}
+		let state = self.state.take();
+		self.state.replace(state.signed_out());
 		for view in View::ALL {
 			self.clear(view);
 		}
@@ -1838,8 +1851,34 @@ mod tests {
 	use gitview_core::models::{Notification, NotificationRepository, NotificationSubject};
 
 	use super::{
-		View, arrivals_text, moved_message, parse_issue_reference, parse_repository_reference, parse_user_reference,
+		Filter, IssueKind, Sort, State, View, arrivals_text, moved_message, parse_issue_reference,
+		parse_repository_reference, parse_user_reference,
 	};
+	use crate::config::{Lists, RepositoryFilters};
+
+	#[test]
+	fn signing_out_keeps_how_the_window_is_set_up_and_drops_the_rest() {
+		let mut state = State {
+			view: View::Starred,
+			lists: Lists { oldest_first: true },
+			assigned_kind: IssueKind::Issues,
+			repository_filters: RepositoryFilters { hide_forks: true, hide_archived: false },
+			announcement: Some("Starred.".to_owned()),
+			..State::default()
+		};
+		state.arrangement.swap(0, 1);
+		state.filters[View::Notifications.index()] = Filter::All;
+		state.sorts[View::Repositories.index()] = Sort::Name;
+		let arrangement = state.arrangement.clone();
+		let left = state.signed_out();
+		assert_eq!(left.view, View::Starred);
+		assert_eq!(left.arrangement, arrangement);
+		assert!(left.lists.oldest_first && left.repository_filters.hide_forks);
+		assert_eq!(left.assigned_kind, IssueKind::Issues);
+		assert_eq!(left.filters[View::Notifications.index()], Filter::All);
+		assert_eq!(left.sorts[View::Repositories.index()], Sort::Name);
+		assert_eq!(left.announcement, None);
+	}
 
 	#[test]
 	fn one_arrival_says_what_it_is_and_several_say_how_many() {
