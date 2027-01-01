@@ -15,10 +15,11 @@ fn main() {
 		return;
 	}
 	// After the check for a running copy, so a second one hands over and exits without touching
-	// the first one's log.
+	// the first one's settings or log.
+	let settings_problem = config::load();
 	let _log = Logkeeper::new(config::folder(), "gitview")
 		.with_crates(["gitview", "gitview_core"])
-		.init(config::load().log_level());
+		.init(config::current().log_level());
 	tracing::info!(version = env!("CARGO_PKG_VERSION"), commit = env!("GITVIEW_SHORT_HASH"), "starting");
 	let door = match door {
 		Ok(doorbell::Ring::First(door)) => Some(door),
@@ -28,6 +29,6 @@ fn main() {
 			None
 		}
 	};
-	let _ = wxdragon::main(move |_| ui::MainWindow::open(door));
+	let _ = wxdragon::main(move |_| ui::MainWindow::open(door, settings_problem));
 	tracing::info!("closed");
 }

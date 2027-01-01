@@ -257,6 +257,8 @@ While Gitview runs, also when it's hidden, it checks for new GitHub notification
 
 ## Settings File and Log
 - Gitview keeps its settings in `gitview.toml`. The Advanced page of the settings shows the folder.
+- Gitview reads `gitview.toml` when it starts. Close Gitview before you edit the file.
+- If Gitview can't understand `gitview.toml`, it tells you, keeps the file as `gitview.toml.bad`, and starts with the defaults.
 - Gitview writes `gitview.log` in the same folder. It can help with a problem report. The Advanced page sets how much it records, or turns it off.
 
 ## Changelog
@@ -286,6 +288,7 @@ While Gitview runs, also when it's hidden, it checks for new GitHub notification
 - Gitview no longer freezes when you open a repository with many branches.
 - Gitview starts on the first view in your order, not always on Notifications.
 - Signing out no longer resets your sort, filter, and list order until you restart.
+- A mistake in the settings file, or a crash while saving it, no longer loses your settings.
 - Screen readers can read Gitview's version with their version command.
 
 ### Version 0.1.0

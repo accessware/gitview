@@ -1,12 +1,21 @@
 //! Settings kept between runs, in `gitview.toml`. A portable copy keeps them beside the
 //! executable, and an installed one in the platform's usual folder for them.
+//!
+//! The file is read once, as Gitview starts. After that the settings are kept in memory, and each
+//! change is saved as it's made.
 
-use std::{collections::BTreeMap, fs, io, path::PathBuf};
+use std::{
+	collections::BTreeMap,
+	io,
+	path::PathBuf,
+	sync::{LazyLock, Mutex, MutexGuard, PoisonError},
+};
 
 use gitview_core::models::Repository;
-use homeport::Homeport;
+use homeport::{Homeport, Loaded, Store};
 use logkeeper::Level;
 use serde::{Deserialize, Serialize};
+use toml::de;
 
 use crate::template::Templates;
 
@@ -17,7 +26,11 @@ const CONFIG_DIR_VARIABLE: &str = "GITVIEW_CONFIG_DIR";
 /// Startup, sign-in, the changes the user makes and every problem, without a line per request.
 pub const DEFAULT_LOG_LEVEL: Level = Level::Info;
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+/// The one store for the settings file, since it remembers whether saving over it is safe.
+static STORE: LazyLock<Store> = LazyLock::new(|| home().store(FILE_NAME));
+static CURRENT: LazyLock<Mutex<Config>> = LazyLock::new(Mutex::default);
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
 	pub views: Views,
@@ -139,7 +152,7 @@ pub struct Shortcuts {
 }
 
 /// Which views the main window lists, as view ids.
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Views {
 	/// Every view in the order chosen, shown or not.
@@ -147,19 +160,54 @@ pub struct Views {
 	pub hidden: Vec<String>,
 }
 
-/// The saved settings. A missing or unreadable file gives the defaults, since there is nothing
-/// in it worth stopping for.
-pub fn load() -> Config {
-	fs::read_to_string(home().config_dir().join(FILE_NAME))
-		.ok()
-		.and_then(|text| toml::from_str(&text).ok())
-		.unwrap_or_default()
+/// Reads the saved settings, which Gitview does once, as it starts. When there are some that can't
+/// be used, it runs on the defaults, and this returns what to tell the user.
+pub fn load() -> Option<String> {
+	let (config, problem) = read(&STORE);
+	*lock() = config;
+	problem
 }
 
-pub fn save(config: &Config) -> io::Result<()> {
-	let path = home().create_config_dir()?.join(FILE_NAME);
-	let text = toml::to_string_pretty(config).map_err(io::Error::other)?;
-	fs::write(path, text)
+/// The settings as they are now.
+pub fn current() -> Config {
+	lock().clone()
+}
+
+/// Changes the settings and saves them. When they can't be saved, the change lasts until Gitview
+/// closes.
+pub fn change(change: impl FnOnce(&mut Config)) -> io::Result<()> {
+	let mut config = lock();
+	change(&mut config);
+	let text = toml::to_string_pretty(&*config);
+	drop(config);
+	STORE.save(&text.map_err(io::Error::other)?)
+}
+
+fn lock() -> MutexGuard<'static, Config> {
+	CURRENT.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn read(store: &Store) -> (Config, Option<String>) {
+	let problem = match store.load(|text| toml::from_str(text).map_err(|error| describe(&error, text))) {
+		Loaded::Loaded(config) => return (config, None),
+		Loaded::Missing => return (Config::default(), None),
+		Loaded::SetAside { error, path } => format!(
+			"Gitview could not read its settings, so it is using the defaults. Your old settings are now in {}.\n\n{error}",
+			path.display()
+		),
+		Loaded::Unreadable(error) => format!(
+			"Gitview could not read its settings in {}, so it is using the defaults. Until Gitview restarts, it will not save changes to the settings.\n\n{error}",
+			store.path().display()
+		),
+	};
+	(Config::default(), Some(problem))
+}
+
+/// What's wrong and on which line, without the drawing of it that `Display` adds, which reads badly
+/// in speech.
+fn describe(error: &de::Error, text: &str) -> String {
+	let line = error.span().and_then(|span| text.get(..span.start)).map(|before| before.matches('\n').count() + 1);
+	line.map_or_else(|| error.message().to_owned(), |line| format!("Line {line}: {}", error.message()))
 }
 
 /// The folder this copy of Gitview keeps its settings in, and its log beside them.
@@ -187,7 +235,65 @@ fn home() -> Homeport {
 
 #[cfg(test)]
 mod tests {
-	use super::{Config, Lists};
+	use std::{env, fs, path::PathBuf, process};
+
+	use homeport::Store;
+
+	use super::{Config, FILE_NAME, Lists, read};
+
+	/// A folder of its own for one test, removed after it.
+	struct Folder(PathBuf);
+
+	impl Folder {
+		fn new(name: &str) -> Self {
+			let path = env::temp_dir().join(format!("gitview-{name}-{}", process::id()));
+			let _ = fs::remove_dir_all(&path);
+			fs::create_dir_all(&path).unwrap();
+			Self(path)
+		}
+	}
+
+	impl Drop for Folder {
+		fn drop(&mut self) {
+			let _ = fs::remove_dir_all(&self.0);
+		}
+	}
+
+	#[test]
+	fn no_settings_yet_is_not_a_problem() {
+		let folder = Folder::new("no-settings");
+		let (_, problem) = read(&Store::new(folder.0.join(FILE_NAME)));
+		assert_eq!(problem, None);
+	}
+
+	#[test]
+	fn a_mistake_in_the_settings_is_reported_and_loses_nothing() {
+		let folder = Folder::new("mistake");
+		let path = folder.0.join(FILE_NAME);
+		let written = "[lists]\noldest_first = ture\n";
+		fs::write(&path, written).unwrap();
+		let store = Store::new(&path);
+		let (config, problem) = read(&store);
+		let problem = problem.unwrap();
+		assert!(!config.lists.oldest_first);
+		assert!(problem.contains("Line 2: ") && problem.contains("gitview.toml.bad"), "{problem}");
+
+		store.save(&toml::to_string_pretty(&config).unwrap()).unwrap();
+		assert_eq!(fs::read_to_string(folder.0.join("gitview.toml.bad")).unwrap(), written);
+		assert_eq!(read(&store).1, None);
+	}
+
+	#[test]
+	fn settings_that_cannot_be_read_are_reported_and_never_replaced() {
+		let folder = Folder::new("unreadable");
+		let path = folder.0.join(FILE_NAME);
+		// A folder can't be read as a file.
+		fs::create_dir(&path).unwrap();
+		let store = Store::new(&path);
+		assert!(read(&store).1.unwrap().contains("will not save"));
+		assert!(store.save("").is_err());
+		assert!(path.is_dir());
+	}
 
 	#[test]
 	fn desktop_notifications_are_on_until_turned_off() {

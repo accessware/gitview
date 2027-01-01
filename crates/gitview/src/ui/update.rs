@@ -19,7 +19,7 @@ const PUBLIC_KEY: &str = "RWSPPY7CuiOcORz9tJEWN3J9/Q1pbDZ03F01ozk+tc4Thfdiv5EQpa
 /// when there's an update; one the user asked for also says when Gitview is up to date, or that
 /// it couldn't tell. `restart` runs once an update is ready to install, and must quit Gitview.
 pub fn check(frame: &Frame, automatic: bool, restart: impl FnOnce() + Send + 'static) {
-	let settings = config::load().updates;
+	let settings = config::current().updates;
 	let channel = match settings.channel {
 		Channel::Stable => UpdateChannel::Stable,
 		Channel::Dev => UpdateChannel::Dev,

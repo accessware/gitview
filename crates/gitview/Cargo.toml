@@ -11,7 +11,7 @@ repository.workspace = true
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
 doorbell = "0.1.2"
 gitview-core = { path = "../gitview-core" }
-homeport = "0.1.0"
+homeport = "0.1.1"
 key-chord = "0.2.2"
 keyring = "4.2.0"
 live-region = "0.3.3"

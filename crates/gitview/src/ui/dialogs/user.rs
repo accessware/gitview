@@ -103,7 +103,7 @@ fn show_user_dialog(parent: &dyn WxWidget, client: Arc<Client>, profile: &UserPr
 		.map(|section| (section, section.title()))
 		.collect();
 	let sections = SectionedLists::new(&dialog, "Sections", &shown);
-	let lists = config::load().lists;
+	let lists = config::current().lists;
 	for (section, list) in sections.lists() {
 		list.set_min_size(LIST_SIZE);
 		list.set_start_at_end(lists.oldest_first && section.follows_order());

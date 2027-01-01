@@ -355,10 +355,11 @@ pub struct MainWindow {
 
 impl MainWindow {
 	/// Opens the main window. `door` is where copies of Gitview started later ring, which brings
-	/// this one forward instead.
-	pub fn open(door: Option<doorbell::Door>) {
+	/// this one forward instead. `settings_problem` is what to tell the user when their settings
+	/// couldn't be read.
+	pub fn open(door: Option<doorbell::Door>, settings_problem: Option<String>) {
 		let frame = Frame::builder().with_title("Gitview").with_size(WINDOW_SIZE).build();
-		let config = config::load();
+		let config = config::current();
 		template::use_templates(config.templates.clone());
 		build_menu_bar(&frame, &config.shortcuts);
 		let panel = Panel::builder(&frame).build();
@@ -432,6 +433,9 @@ impl MainWindow {
 					with_open_window(|window| window.visibility.come_forward());
 				});
 			});
+		}
+		if let Some(problem) = settings_problem {
+			notice::warning(&frame, problem, "Settings Not Read");
 		}
 		// Not in a debug build, which is never one that's published, so its commit is usually newer
 		// than the development build's and every start would offer an update.
@@ -618,9 +622,7 @@ impl MainWindow {
 			return;
 		}
 		tracing::info!("shortcuts changed");
-		let mut config = config::load();
-		config.shortcuts = shortcuts.clone();
-		if let Err(error) = config::save(&config) {
+		if let Err(error) = config::change(|config| config.shortcuts = shortcuts.clone()) {
 			notice::warning(
 				&self.frame,
 				format!("Gitview could not save your shortcuts, so they will only last until it closes. {error}"),
@@ -714,14 +716,14 @@ impl MainWindow {
 	}
 
 	fn open_settings(&self) {
-		let mut config = config::load();
+		let config = config::current();
 		let current = dialogs::Settings {
 			views: self.state.borrow().arrangement.clone(),
 			lists: self.state.borrow().lists,
 			notifications: config::Notifications { desktop: self.desktop_notifications.get() },
-			templates: config.templates.clone(),
-			updates: config.updates,
 			log_level: config.log_level(),
+			templates: config.templates,
+			updates: config.updates,
 		};
 		let Some(dialogs::Settings { views: arrangement, lists, notifications, templates, updates, log_level }) =
 			dialogs::show_settings_dialog(&self.frame, &current, &config::folder())
@@ -731,23 +733,28 @@ impl MainWindow {
 		if log_level != current.log_level {
 			logkeeper::set_level(log_level);
 			tracing::info!(level = %log_level, "log level changed");
-			config.log_level = Some(log_level.to_string());
 		}
-		config.views = views_setting(&arrangement);
-		config.lists = lists;
-		config.notifications = notifications;
 		if self.desktop_notifications.replace(notifications.desktop) != notifications.desktop {
 			tracing::info!(shown = notifications.desktop, "desktop notifications changed");
 		}
-		config.templates = templates.clone();
-		if updates != config.updates {
+		if updates != current.updates {
 			tracing::info!(channel = ?updates.channel, check_on_startup = updates.check_on_startup, "update settings changed");
-			config.updates = updates;
 		}
+		let views = views_setting(&arrangement);
 		if arrangement != current.views {
-			tracing::info!(order = ?config.views.order, hidden = ?config.views.hidden, "views changed");
+			tracing::info!(order = ?views.order, hidden = ?views.hidden, "views changed");
 		}
-		if let Err(error) = config::save(&config) {
+		let saved = config::change(|config| {
+			if log_level != current.log_level {
+				config.log_level = Some(log_level.to_string());
+			}
+			config.views = views;
+			config.lists = lists;
+			config.notifications = notifications;
+			config.templates = templates.clone();
+			config.updates = updates;
+		});
+		if let Err(error) = saved {
 			notice::warning(
 				&self.frame,
 				format!("Gitview could not save your settings, so they will only last until it closes. {error}"),
@@ -802,10 +809,9 @@ impl MainWindow {
 			(view, shown_after_move(&shown, index, target))
 		};
 		self.sections.set_order(&order);
-		let mut config = config::load();
-		config.views = views_setting(&self.state.borrow().arrangement);
-		tracing::info!(order = ?config.views.order, "views reordered");
-		if let Err(error) = config::save(&config) {
+		let views = views_setting(&self.state.borrow().arrangement);
+		tracing::info!(order = ?views.order, "views reordered");
+		if let Err(error) = config::change(|config| config.views = views) {
 			notice::warning(
 				&self.frame,
 				format!(
@@ -901,9 +907,7 @@ impl MainWindow {
 	/// Saves a choice the user made, such as an order, in the settings file. When it can't, the
 	/// choice lasts until Gitview closes, and the user is told so, with `what` naming the choice.
 	fn remember(&self, what: Choice, change: impl FnOnce(&mut config::Config)) {
-		let mut config = config::load();
-		change(&mut config);
-		if let Err(error) = config::save(&config) {
+		if let Err(error) = config::change(change) {
 			let (name, title) = match what {
 				Choice::Order => ("order", "Order Not Saved"),
 				Choice::Filter => ("filter", "Filter Not Saved"),

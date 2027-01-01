@@ -98,7 +98,7 @@ pub fn open_repository<P: WxWidget + WxEvtHandler + Copy + 'static>(parent: P, c
 	let dialog = Dialog::builder(&parent, &repo).build();
 	let padding = dialog_padding(&dialog);
 	let sections = SectionedLists::new(&dialog, "Sections", &Section::ALL.map(|section| (section, section.title())));
-	let lists = config::load().lists;
+	let lists = config::current().lists;
 	for (_, list) in sections.lists() {
 		list.set_min_size(LIST_SIZE);
 		list.set_start_at_end(lists.oldest_first);

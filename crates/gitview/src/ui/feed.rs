@@ -451,7 +451,7 @@ pub fn on_rows<S: FeedSection>(
 	live_region: StaticText,
 	actions: RowActions<S>,
 ) {
-	let shortcuts = config::load().shortcuts;
+	let shortcuts = config::current().shortcuts;
 	let chord = |action| Command::Item(action).chord(&shortcuts);
 	let keys = Rc::new([
 		(chord(Action::Copy), RowAction::Copy),
