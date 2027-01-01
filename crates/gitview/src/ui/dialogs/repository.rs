@@ -12,6 +12,7 @@ use gitview_core::{
 	Client, Error,
 	models::{Commit, CommitActivity, CommitDetails, Issue, IssueState, Parent, Release},
 };
+use live_region::LiveRegion;
 use wx_utils::{
 	dialog_padding,
 	tasks::{background_blocking, spawn_for},
@@ -27,7 +28,7 @@ use crate::{
 	config::{self, Lists},
 	ui::{
 		feed::{self, Feed, FeedSection, RowActions, Shared},
-		live, notice,
+		notice,
 		sectioned::SectionedLists,
 		text::{self, checks_html, checks_summary, commit_label, count, file_line, local_time},
 		web,
@@ -112,8 +113,8 @@ pub fn open_repository<P: WxWidget + WxEvtHandler + Copy + 'static>(parent: P, c
 	let at_end = feeds.at_end(dialog, &client);
 	let RepositoryFeeds { commits, open_issues, closed_issues, releases } = feeds;
 	feed::on_reaching_oldest(&sections, lists, &at_end);
-	// Speaks what copying did. Made after the lists, so no screen reader takes it for a label.
-	let live_region = live::live_region(&dialog);
+	// Speaks what copying did.
+	let live_region = LiveRegion::new(&dialog);
 	feed::on_rows(dialog, &sections, live_region, row_actions(dialog, &client, &repo));
 	{
 		// Held weakly, as at the lists' ends.
@@ -124,7 +125,7 @@ pub fn open_repository<P: WxWidget + WxEvtHandler + Copy + 'static>(parent: P, c
 				if let Some(feed) = open_issues.upgrade() {
 					feed::add_newest(&feed, &issue);
 				}
-				live_region::announce(live_region, &format!("Issue #{} created.", issue.number));
+				live_region.announce(&format!("Issue #{} created.", issue.number));
 			});
 		});
 	}

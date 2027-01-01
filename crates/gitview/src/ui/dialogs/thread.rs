@@ -4,6 +4,7 @@ use gitview_core::{
 	Client,
 	models::{Comment, Issue, PullRequestStatus},
 };
+use live_region::LiveRegion;
 use wx_utils::{
 	dialog_padding,
 	tasks::{background_blocking, spawn_for},
@@ -23,7 +24,7 @@ use super::{
 	review::open_review,
 };
 use crate::ui::{
-	live, notice,
+	notice,
 	text::{body_html, checks_html, checks_summary, comment_count, local_time, post_label, post_text},
 };
 
@@ -140,7 +141,7 @@ struct Thread {
 	dialog: Dialog,
 	list: ListBox,
 	edit_button: Button,
-	live_region: StaticText,
+	live_region: LiveRegion,
 	client: Arc<Client>,
 	repo: String,
 	number: u64,
@@ -218,7 +219,7 @@ impl Thread {
 		self.list.set_selection(index, true);
 		self.update_edit_button();
 		self.list.set_focus();
-		live_region::announce(self.live_region, "Saved.");
+		self.live_region.announce("Saved.");
 	}
 }
 
@@ -288,8 +289,8 @@ fn show_thread_dialog(
 	let summary = thread_summary(issue, status);
 	let label = StaticText::builder(&dialog).with_label(&format!("&Thread. {summary}")).build();
 	let list = ListBox::builder(&dialog).with_size(THREAD_SIZE).build();
-	// Speaks what copying did. Made after the list, so no screen reader takes it for its label.
-	let live_region = live::live_region(&dialog);
+	// Speaks what copying did.
+	let live_region = LiveRegion::new(&dialog);
 	// A thread reads as a conversation, oldest first, whichever way the lists run.
 	let posts: Vec<Post> =
 		std::iter::once(Post::of_issue(issue)).chain(comments.iter().map(Post::of_comment)).collect();
@@ -347,7 +348,7 @@ fn show_thread_dialog(
 					merge_button.show(false);
 					dialog.layout();
 					list.set_focus();
-					live_region::announce(live_region, "Pull request merged.");
+					live_region.announce("Pull request merged.");
 				}
 			});
 		});
@@ -450,7 +451,7 @@ fn bind_post_menu(thread: Thread) {
 		};
 		let copy = |text: &str, done: &str| {
 			let message = if Clipboard::get().set_text(text) { done } else { "Gitview couldn't copy that." };
-			live_region::announce(live_region, message);
+			live_region.announce(message);
 		};
 		match id {
 			ID_OPEN_POST => thread.open_post(),
@@ -459,7 +460,7 @@ fn bind_post_menu(thread: Thread) {
 			ID_COPY_TEXT => copy(post.text(), "Text copied."),
 			ID_COPY_LINK => copy(&post.url, "Link copied."),
 			ID_OPEN_IN_BROWSER => {
-				live_region::announce(live_region, "Opening post in browser.");
+				live_region.announce("Opening post in browser.");
 				launch_default_browser(&post.url, BrowserLaunchFlags::Default);
 			}
 			_ => event.skip(true),

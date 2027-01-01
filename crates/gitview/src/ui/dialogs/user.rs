@@ -7,6 +7,7 @@ use gitview_core::{
 	Client,
 	models::{Repository, User, UserProfile},
 };
+use live_region::LiveRegion;
 use quiet_list::Select;
 use wx_utils::{
 	dialog_padding, show_error,
@@ -22,7 +23,7 @@ use crate::{
 	config::{self, Lists},
 	ui::{
 		feed::{self, Feed, FeedSection, RowActions, Rows, Shared},
-		live, notice,
+		notice,
 		sectioned::SectionedLists,
 		text::{local_time, person_label, repository_label},
 	},
@@ -135,8 +136,8 @@ fn show_user_dialog(parent: &dyn WxWidget, client: Arc<Client>, profile: &UserPr
 		Section::Profile => profile_url.clone(),
 		_ => format!("https://github.com/{key}"),
 	});
-	// Speaks what copying did. Made after the lists, so no screen reader takes it for a label.
-	let live_region = live::live_region(&dialog);
+	// Speaks what copying did.
+	let live_region = LiveRegion::new(&dialog);
 	feed::on_rows(
 		dialog,
 		&sections,

@@ -11,6 +11,7 @@ use gitview_core::{
 	models::{CloseReason, Issue, IssueKind, IssueState, Notification, Repository},
 };
 use key_chord::KeyChord;
+use live_region::LiveRegion;
 use quiet_list::{QuietList, Select};
 use serde::de::DeserializeOwned;
 #[cfg(not(target_os = "macos"))]
@@ -33,7 +34,6 @@ use super::{
 	dialogs,
 	hotkeys::{GlobalAction, Hotkeys},
 	keymap::Command,
-	live,
 	sectioned::SectionedLists,
 	text::{self, repository_label},
 	update,
@@ -337,7 +337,7 @@ pub struct MainWindow {
 	sections: SectionedLists<View>,
 	/// A hidden label that speaks through the screen reader, to confirm actions that change
 	/// nothing on screen.
-	live_region: StaticText,
+	live_region: LiveRegion,
 	poll_timer: Rc<Timer<Frame>>,
 	visibility: Rc<Visibility>,
 	#[cfg(not(target_os = "macos"))]
@@ -368,8 +368,7 @@ impl MainWindow {
 		let first = shown(&arrangement)[0];
 		// Views, then the items in the one chosen; opening an item shows it in a dialog of its own.
 		let sections = SectionedLists::new(&panel, "Views", &View::ALL.map(|view| (view, view.title())));
-		// Made after the lists, so no screen reader takes it for one's label.
-		let live_region = live::live_region(&panel);
+		let live_region = LiveRegion::new(&panel);
 		panel.set_sizer(sections.sizer(2), true);
 		let sorts = View::ALL.map(|view| view.saved_sort(&config.sorts));
 		let filters = View::ALL.map(|view| view.saved_filter(&config.filters));
@@ -1494,7 +1493,7 @@ impl MainWindow {
 	}
 
 	fn announce(&self, message: &str) {
-		live_region::announce(self.live_region, message);
+		self.live_region.announce(message);
 	}
 
 	/// Asks for a repository by name, or a link to it, and opens it. GitHub is asked first, so a

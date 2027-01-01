@@ -1,6 +1,7 @@
 use std::{rc::Rc, sync::Arc};
 
 use gitview_core::{Client, Error, models::Comment};
+use live_region::LiveRegion;
 use wordsmith::completion::{Completer, Detail, Pool, Search, Speech, Suggestion, Trigger};
 use wx_utils::{
 	dialog_padding, show_error,
@@ -9,7 +10,7 @@ use wx_utils::{
 use wxdragon::{event::KeyboardEvent, prelude::*};
 
 use super::is_plain_enter_key;
-use crate::ui::{live, notice};
+use crate::ui::notice;
 
 const COMMENT_SIZE: Size = Size { width: 500, height: 200 };
 /// The first send button's ID. Each one after it takes the next.
@@ -232,13 +233,14 @@ fn show_writing_dialog(
 	}
 	let cancel_button = Button::builder(&panel).with_id(ID_CANCEL).with_label("Cancel").build();
 	dialog.set_escape_id(ID_CANCEL);
-	// Speaks the suggestions. Made after the other controls, so no screen reader takes it for
-	// one's label.
-	let live_region = live::live_region(&panel);
+	// Speaks the suggestions.
+	let live_region = LiveRegion::new(&panel);
 	for field in [Some(text), title_field].into_iter().flatten() {
 		on_ctrl_enter(field, move || submit(ctrl_enter));
 	}
-	let speak = Rc::new(move |message: &str, _: Speech| live_region::announce(live_region, message));
+	let speak = Rc::new(move |message: &str, _: Speech| {
+		live_region.announce(message);
+	});
 	let (completer, timer) = Completer::new(
 		&dialog,
 		panel,

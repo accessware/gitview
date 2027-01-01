@@ -785,6 +785,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "dispatch2"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1e0e367e4e7da84520dedcac1901e4da967309406d1e51017ae1abfb97adbd38"
+dependencies = [
+ "bitflags",
+ "objc2",
+]
+
+[[package]]
 name = "displaydoc"
 version = "0.2.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1105,7 +1115,7 @@ dependencies = [
  "homeport",
  "key-chord",
  "keyring",
- "live-region",
+ "live-region 0.4.0",
  "logkeeper",
  "minijinja",
  "quiet-list",
@@ -1609,6 +1619,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "live-region"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "91d1a2c24e8d9d72702c0f09540777d5da8076159666eedad22b6f827e3cdee8"
+dependencies = [
+ "dispatch2",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "pkg-config",
+ "windows 0.101.0",
+ "windows-core 0.101.0",
+ "wxdragon",
+]
+
+[[package]]
 name = "lock_api"
 version = "0.4.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1884,8 +1910,20 @@ version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d49e936b501e5c5bf01fda3a9452ff86dc3ea98ad5f283e1455153142d97518c"
 dependencies = [
+ "bitflags",
  "objc2",
  "objc2-foundation",
+]
+
+[[package]]
+name = "objc2-core-foundation"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2a180dd8642fa45cdb7dd721cd4c11b1cadd4929ce112ebd8b9f5803cc79d536"
+dependencies = [
+ "bitflags",
+ "dispatch2",
+ "objc2",
 ]
 
 [[package]]
@@ -1902,6 +1940,7 @@ checksum = "e3e0adef53c21f888deb4fa59fc59f7eb17404926ee8a6f59f5df0fd7f9f3272"
 dependencies = [
  "bitflags",
  "objc2",
+ "objc2-core-foundation",
 ]
 
 [[package]]
@@ -4028,7 +4067,7 @@ checksum = "eb9b063ffd70404a97b007efcbd7f32624224d88c26061c0cee045f6c2e26206"
 dependencies = [
  "async-task",
  "key-chord",
- "live-region",
+ "live-region 0.3.3",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",

@@ -8,6 +8,7 @@ use gitview_core::{
 	diff::{CommentRange, DiffLine, comment_range, parse_patch, suggestion},
 	models::{ChangedFile, PullRequestReview, ReviewComment, ReviewEvent, ReviewThread},
 };
+use live_region::LiveRegion;
 use wx_utils::{
 	confirm, dialog_padding,
 	tasks::{background_blocking, spawn_for},
@@ -20,7 +21,7 @@ use super::{
 	page::show_page,
 };
 use crate::ui::{
-	live, notice,
+	notice,
 	review::{
 		FileRow, Placed, RowKind, comment_rows, diff_text, discard_question, file_rows, holds_range, line_of,
 		plays_sound, selected_lines, snippets, thread_line_after, thread_lines,
@@ -121,7 +122,7 @@ struct Window {
 	diff: TextCtrl,
 	comments: ListBox,
 	buttons: Buttons,
-	live_region: StaticText,
+	live_region: LiveRegion,
 	state: Rc<RefCell<State>>,
 }
 
@@ -214,9 +215,8 @@ fn show_review_dialog(parent: &dyn WxWidget, state: State) {
 	};
 	let close_button = Button::builder(&dialog).with_id(ID_CANCEL).with_label("Close").build();
 	dialog.set_escape_id(ID_CANCEL);
-	// Says when there's no comment further on. Made after the other controls, so no screen reader
-	// takes it for one's label.
-	let live_region = live::live_region(&dialog);
+	// Says when there's no comment further on.
+	let live_region = LiveRegion::new(&dialog);
 	let window = Window { dialog, files, diff, comments, buttons, live_region, state: Rc::new(RefCell::new(state)) };
 	window.bind();
 	let columns = BoxSizer::builder(Orientation::Horizontal).build();
@@ -428,7 +428,7 @@ impl Window {
 		let from = self.line_at(self.diff.get_insertion_point());
 		let to = thread_line_after(&self.state.borrow().placed, from, forward);
 		let Some(line) = to else {
-			live_region::announce(self.live_region, "No more comments in this file.");
+			self.live_region.announce("No more comments in this file.");
 			return;
 		};
 		self.put_caret(line);
@@ -720,7 +720,7 @@ impl Window {
 			(None, true) => CHANGED.to_owned(),
 			(None, false) => return,
 		};
-		live_region::announce(self.live_region, &message);
+		self.live_region.announce(&message);
 	}
 }
 

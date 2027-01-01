@@ -4,13 +4,14 @@ use gitview_core::{
 	Client, Error,
 	models::{Profile, ProfileUpdate},
 };
+use live_region::LiveRegion;
 use wx_utils::{
 	confirm, dialog_padding,
 	tasks::{background_blocking, spawn_for},
 };
 use wxdragon::prelude::*;
 
-use crate::ui::{live, notice};
+use crate::ui::notice;
 
 const TITLE: &str = "Edit Profile";
 const HIDE_EMAIL: &str = "Don't show my email address";
@@ -111,8 +112,8 @@ fn show_profile_dialog(parent: &dyn WxWidget, client: Arc<Client>, loaded: Loade
 	// changes travel and can still be fixed if GitHub turns them down.
 	let save_button = Button::builder(&dialog).with_label("&Save").build();
 	let cancel_button = Button::builder(&dialog).with_id(ID_CANCEL).with_label("Cancel").build();
-	// Says the save has started. Made after the buttons, so no screen reader takes it for a label.
-	let live_region = live::live_region(&dialog);
+	// Says the save has started.
+	let live_region = LiveRegion::new(&dialog);
 	save_button.set_default();
 	dialog.set_escape_id(ID_CANCEL);
 	// Save stays enabled while a save runs: disabling the button that has focus would send focus
@@ -122,7 +123,7 @@ fn show_profile_dialog(parent: &dyn WxWidget, client: Arc<Client>, loaded: Loade
 		if saving.replace(true) {
 			return;
 		}
-		live_region::announce(live_region, "Saving profile...");
+		live_region.announce("Saving profile...");
 		// The first choice hides the address, which GitHub takes as an empty one.
 		let email = email
 			.get_selection()

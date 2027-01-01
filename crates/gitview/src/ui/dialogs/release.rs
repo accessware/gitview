@@ -3,6 +3,7 @@
 use std::{fmt::Write, path::PathBuf, sync::Arc};
 
 use gitview_core::{Client, models::Release};
+use live_region::LiveRegion;
 use wx_utils::{
 	dialog_padding,
 	progress::{Ended, run_with_progress},
@@ -12,7 +13,7 @@ use wxdragon::prelude::*;
 
 use super::{open_on_enter, page::show_page};
 use crate::ui::{
-	live, notice,
+	notice,
 	text::{body_html, count, file_size, local_time},
 };
 
@@ -124,8 +125,8 @@ fn show_release_dialog(parent: &dyn WxWidget, client: Arc<Client>, repo: &str, r
 		list.append(&file.label);
 	}
 	list.set_selection(0, true);
-	// Says how downloads went. Made after the list, so no screen reader takes it for its label.
-	let live_region = live::live_region(&dialog);
+	// Says how downloads went.
+	let live_region = LiveRegion::new(&dialog);
 	let download_button = Button::builder(&dialog).with_label("&Download...").build();
 	let notes_button = Button::builder(&dialog).with_label("Release &notes").build();
 	let close_button = Button::builder(&dialog).with_id(ID_CANCEL).with_label("Close").build();
@@ -167,7 +168,7 @@ fn show_release_dialog(parent: &dyn WxWidget, client: Arc<Client>, repo: &str, r
 
 /// Asks where to save `file`, then downloads it there behind a progress window, saying how it
 /// went through `live_region`.
-fn download_file(dialog: Dialog, client: Arc<Client>, file: &Download, live_region: StaticText) {
+fn download_file(dialog: Dialog, client: Arc<Client>, file: &Download, live_region: LiveRegion) {
 	let mut chooser = FileDialog::builder(&dialog)
 		.with_message(&format!("Save {}", file.file_name))
 		.with_default_file(&file.file_name)
@@ -194,8 +195,12 @@ fn download_file(dialog: Dialog, client: Arc<Client>, file: &Download, live_regi
 			})
 		},
 		move |result, ended| match (result, ended) {
-			(Ok(true), Ended::Completed) => live_region::announce(live_region, &format!("Downloaded {name}.")),
-			(Ok(_), _) => live_region::announce(live_region, "Download cancelled."),
+			(Ok(true), Ended::Completed) => {
+				live_region.announce(&format!("Downloaded {name}."));
+			}
+			(Ok(_), _) => {
+				live_region.announce("Download cancelled.");
+			}
 			(Err(error), _) => notice::error(&dialog, error, "Could Not Download"),
 		},
 	);

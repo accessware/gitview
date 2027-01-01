@@ -10,6 +10,7 @@ use std::{
 };
 
 use gitview_core::{Client, Cursor, Error, Page};
+use live_region::LiveRegion;
 use quiet_list::{QuietList, Select};
 use serde::de::DeserializeOwned;
 use wx_utils::{
@@ -378,7 +379,7 @@ impl RowAction {
 /// A dialog's row actions, and where to say what they did.
 struct RowHandler<S> {
 	actions: RowActions<S>,
-	live_region: StaticText,
+	live_region: LiveRegion,
 	shortcuts: config::Shortcuts,
 }
 
@@ -387,7 +388,9 @@ impl<S: FeedSection> RowHandler<S> {
 	/// key, so it opens nothing and has no link, but copies like any other row.
 	fn perform(&self, section: S, list: &QuietList<String>, action: RowAction) {
 		let key = list.selected().filter(|key| !key.is_empty());
-		let say = |message: &str| live_region::announce(self.live_region, message);
+		let say = |message: &str| {
+			self.live_region.announce(message);
+		};
 		let link = || key.as_deref().map(|key| (self.actions.link)(section, key));
 		match action {
 			RowAction::Open => {
@@ -448,7 +451,7 @@ impl<S: FeedSection> RowHandler<S> {
 pub fn on_rows<S: FeedSection>(
 	dialog: Dialog,
 	sections: &SectionedLists<S>,
-	live_region: StaticText,
+	live_region: LiveRegion,
 	actions: RowActions<S>,
 ) {
 	let shortcuts = config::current().shortcuts;
@@ -527,9 +530,9 @@ pub fn on_rows<S: FeedSection>(
 }
 
 /// Puts `text` on the clipboard, and says `done`, or that it couldn't.
-fn copy_text(live_region: StaticText, text: &str, done: &str) {
+fn copy_text(live_region: LiveRegion, text: &str, done: &str) {
 	let message = if Clipboard::get().set_text(text) { done } else { "Gitview couldn't copy that." };
-	live_region::announce(live_region, message);
+	live_region.announce(message);
 }
 
 #[cfg(test)]
