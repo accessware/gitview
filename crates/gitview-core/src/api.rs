@@ -23,6 +23,8 @@ use crate::{
 	page::{At, Connection, Cursor, Kind, Page, link},
 };
 
+mod review;
+
 const API_URL: &str = "https://api.github.com";
 const API_VERSION: &str = "2022-11-28";
 // Asks GitHub to render the markdown for us, so bodies arrive as `body_html` with the links,
@@ -65,6 +67,11 @@ struct SocialAccountUrls<'a> {
 #[derive(Deserialize)]
 struct SearchResults<T> {
 	items: Vec<T>,
+}
+
+/// The owner and name in `repo`, written `owner/name`.
+fn owner_and_name(repo: &str) -> Result<(&str, &str), Error> {
+	repo.split_once('/').ok_or_else(|| Error::Graph(format!("{repo} isn't owner/name")))
 }
 
 /// `text` made safe to put in a URL's query, such as a branch named `fix/a+b`: every byte but
@@ -683,7 +690,7 @@ impl Client {
 	/// The pull requests commit `sha` of `repo` (`owner/name`) is in, and its checks, the ones
 	/// that failed first.
 	pub fn commit_activity(&self, repo: &str, sha: &str) -> Result<CommitActivity, Error> {
-		let (owner, name) = repo.split_once('/').ok_or_else(|| Error::Graph(format!("{repo} isn't owner/name")))?;
+		let (owner, name) = owner_and_name(repo)?;
 		let data: RepositoryData =
 			self.graphql(COMMIT_ACTIVITY_QUERY, CommitVariables { owner, name, oid: sha }, "commit activity")?;
 		let Some(commit) = data.repository.and_then(|repository| repository.object) else {
@@ -711,7 +718,7 @@ impl Client {
 	/// Where pull request `number` of `repo` (`owner/name`) stands: draft, review, conflicts, and
 	/// the checks on its newest commit, the ones that failed first.
 	pub fn pull_request_status(&self, repo: &str, number: u64) -> Result<PullRequestStatus, Error> {
-		let (owner, name) = repo.split_once('/').ok_or_else(|| Error::Graph(format!("{repo} isn't owner/name")))?;
+		let (owner, name) = owner_and_name(repo)?;
 		let data: PullRequestRepository = self.graphql(
 			PULL_REQUEST_STATUS_QUERY,
 			PullRequestVariables { owner, name, number },
