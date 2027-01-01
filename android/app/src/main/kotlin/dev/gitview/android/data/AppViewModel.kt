@@ -193,6 +193,8 @@ fun describe(e: Exception): String = when (e) {
 		"${e.organization} only lets apps it has approved see this. An owner of ${e.organization} can " +
 			"approve Gitview in its settings, under third-party access."
 	is GitviewException.NeedsProfileAccess -> "Your sign-in doesn't allow editing your profile."
+	is GitviewException.NeedsWorkflowAccess ->
+		"Your sign-in doesn't allow merging changes to workflow files. Sign out and sign in again to allow it."
 	is GitviewException.Cancelled -> "Sign-in was cancelled."
 	is GitviewException.CodeExpired -> "The sign-in code expired. Try again."
 	is GitviewException.AccessDenied -> "Sign-in was denied on GitHub."

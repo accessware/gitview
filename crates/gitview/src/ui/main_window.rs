@@ -646,18 +646,8 @@ impl MainWindow {
 			self.frame.close(true);
 			return;
 		};
-		self.save_token(&token);
+		dialogs::save_token(&self.frame, &token);
 		self.connect(token);
-	}
-
-	fn save_token(&self, token: &str) {
-		if let Err(error) = token::save(token) {
-			notice::warning(
-				&self.frame,
-				format!("Gitview could not save your sign-in, so you will need to sign in again next time. {error}"),
-				"Sign-In Not Saved",
-			);
-		}
 	}
 
 	fn edit_profile(&self) {
@@ -680,7 +670,7 @@ impl MainWindow {
 		let Some(token) = token else {
 			return;
 		};
-		self.save_token(&token);
+		dialogs::save_token(&self.frame, &token);
 		self.state.borrow_mut().client = Some(Arc::new(Client::new(token)));
 		self.edit_profile();
 	}

@@ -43,7 +43,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.gitview.android.data.AppViewModel
 import dev.gitview.android.data.describe
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.gitview.GitviewException
@@ -89,8 +88,6 @@ class MergeViewModel(private val app: AppViewModel, private val repo: String, pr
 	// Why it can't merge, or why its state couldn't be read.
 	var problem: String? by mutableStateOf(null)
 		private set
-	var emails: List<String> by mutableStateOf(emptyList())
-		private set
 	var method: MergeMethod? by mutableStateOf(null)
 		private set
 	var title by mutableStateOf("")
@@ -102,9 +99,7 @@ class MergeViewModel(private val app: AppViewModel, private val repo: String, pr
 
 	init {
 		viewModelScope.launch {
-			// Asked afresh, since it may have changed since the thread was opened. Without the addresses,
-			// the merge gets GitHub's choice of email.
-			val addresses = async(Dispatchers.IO) { runCatching { app.client?.verifiedEmails() }.getOrNull().orEmpty() }
+			// Asked afresh, since it may have changed since the thread was opened.
 			val loaded =
 				try {
 					app.client?.let { client ->
@@ -116,8 +111,7 @@ class MergeViewModel(private val app: AppViewModel, private val repo: String, pr
 					problem = "Could not merge. ${describe(e)}"
 					return@launch
 				} ?: return@launch
-			emails = addresses.await()
-			email = emails.firstOrNull()
+			email = loaded.merge.emails.firstOrNull()
 			problem = whyNotMerge(loaded, repo)
 			status = loaded
 			if (problem == null) choose(loaded.merge.methods.first())
@@ -218,15 +212,16 @@ fun MergeScreen(app: AppViewModel, repo: String, number: ULong) {
 							label = { Text("Commit message (blank for GitHub's)") },
 							modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp).padding(top = 8.dp),
 						)
-						// Only worth asking with more than one address to choose from.
-						if (vm.emails.size > 1) {
+						if (status.merge.emails.isNotEmpty()) {
 							Text(
 								"Commit email",
 								style = MaterialTheme.typography.titleMedium,
 								modifier = Modifier.padding(top = 16.dp).semantics { heading() },
 							)
 							Column(Modifier.selectableGroup()) {
-								for (address in vm.emails) Choice(address, address == vm.email) { vm.email = address }
+								for (address in status.merge.emails) {
+									Choice(address, address == vm.email) { vm.email = address }
+								}
 							}
 						}
 					} else {

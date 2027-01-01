@@ -33,6 +33,9 @@ pub enum GitviewError {
 	/// The sign-in lacks the `user` scope that editing the profile takes.
 	#[error("the sign-in does not allow editing your profile")]
 	NeedsProfileAccess,
+	/// The sign-in lacks the `workflow` scope that merging changes to workflow files takes.
+	#[error("the sign-in does not allow merging changes to workflow files")]
+	NeedsWorkflowAccess,
 	#[error("sign-in was cancelled")]
 	Cancelled,
 	#[error("the sign-in code expired, try again")]
@@ -53,6 +56,7 @@ impl From<Error> for GitviewError {
 			Error::Unauthorized => Self::Unauthorized,
 			Error::Restricted(organization) => Self::Restricted { organization },
 			Error::NeedsProfileAccess => Self::NeedsProfileAccess,
+			Error::NeedsWorkflowAccess(_) => Self::NeedsWorkflowAccess,
 			Error::Cancelled => Self::Cancelled,
 			Error::CodeExpired => Self::CodeExpired,
 			Error::AccessDenied => Self::AccessDenied,
@@ -654,6 +658,7 @@ pub struct MergeInfo {
 	pub open: bool,
 	pub allowed: bool,
 	pub methods: Vec<MergeMethod>,
+	pub emails: Vec<String>,
 	pub title: String,
 	pub id: String,
 	pub head_owner: String,
@@ -668,6 +673,7 @@ impl From<models::MergeInfo> for MergeInfo {
 			open: merge.open,
 			allowed: merge.allowed,
 			methods: merge.methods.into_iter().map(Into::into).collect(),
+			emails: merge.emails,
 			title: merge.title,
 			id: merge.id,
 			head_owner: merge.head_owner,
@@ -684,6 +690,7 @@ impl From<MergeInfo> for models::MergeInfo {
 			open: merge.open,
 			allowed: merge.allowed,
 			methods: merge.methods.into_iter().map(Into::into).collect(),
+			emails: merge.emails,
 			title: merge.title,
 			id: merge.id,
 			head_owner: merge.head_owner,
@@ -1133,14 +1140,6 @@ impl GitviewClient {
 			hireable: profile.hireable,
 		};
 		Ok(self.0.update_profile(&update)?.into())
-	}
-
-	/// The verified addresses on the account, the primary one first, which a profile or merge
-	/// commit can use.
-	pub fn verified_emails(&self) -> Result<Vec<String>, GitviewError> {
-		let mut verified: Vec<_> = self.0.emails()?.into_iter().filter(|email| email.verified).collect();
-		verified.sort_by_key(|email| !email.primary);
-		Ok(verified.into_iter().map(|email| email.email).collect())
 	}
 
 	pub fn social_accounts(&self) -> Result<Vec<String>, GitviewError> {
