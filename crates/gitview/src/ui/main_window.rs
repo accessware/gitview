@@ -1304,6 +1304,16 @@ impl MainWindow {
 					_ => client.unsubscribe(&id),
 				});
 			}
+			Action::NewIssue => {
+				let Selected::Repository(repository) = selected else {
+					return;
+				};
+				let window = self.clone();
+				dialogs::new_issue(self.frame, client, repository.full_name, move |issue| {
+					window.state.borrow_mut().announcement = Some(format!("Issue #{} created.", issue.number));
+					window.fetch_all();
+				});
+			}
 			Action::Star | Action::Unstar => {
 				let Selected::Repository(repository) = selected else {
 					return;

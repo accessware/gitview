@@ -16,6 +16,11 @@ impl User {
 	pub fn is_organization(&self) -> bool {
 		self.kind.as_deref() == Some("Organization")
 	}
+
+	#[must_use]
+	pub fn is_bot(&self) -> bool {
+		self.kind.as_deref() == Some("Bot")
+	}
 }
 
 /// Anyone's public profile, as their page on GitHub shows it.
@@ -109,6 +114,24 @@ pub struct Repository {
 	/// The language most of it is written in, when GitHub can tell.
 	#[serde(default)]
 	pub language: Option<String>,
+	/// What the signed-in user may do in it, when GitHub says.
+	#[serde(default)]
+	permissions: Option<Permissions>,
+}
+
+impl Repository {
+	/// Whether the signed-in user can push to it, which also lets them edit what others wrote in
+	/// its issues and pull requests. No one can while it's archived.
+	#[must_use]
+	pub fn can_push(&self) -> bool {
+		!self.archived && self.permissions.as_ref().is_some_and(|permissions| permissions.push)
+	}
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct Permissions {
+	#[serde(default)]
+	push: bool,
 }
 
 /// A branch of a repository.
@@ -472,6 +495,8 @@ struct PullRequestLinks {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Comment {
+	/// GitHub's id for it, which editing it takes.
+	pub id: u64,
 	pub user: User,
 	pub body: Option<String>,
 	pub body_html: Option<String>,
@@ -902,6 +927,21 @@ mod tests {
 			parents: Vec::new(),
 			check_state: None,
 		}
+	}
+
+	#[test]
+	fn a_repository_can_be_pushed_to_when_github_says_so_and_it_is_not_archived() {
+		let repository = |archived: bool, permissions: &str| -> super::Repository {
+			serde_json::from_str(&format!(
+				r#"{{"full_name": "o/r", "html_url": "", "description": null, "private": false, "fork": false,
+				"archived": {archived}, "stargazers_count": 0, "open_issues_count": 0{permissions}}}"#
+			))
+			.unwrap()
+		};
+		assert!(repository(false, r#", "permissions": {"pull": true, "push": true}"#).can_push());
+		assert!(!repository(false, r#", "permissions": {"pull": true, "push": false}"#).can_push());
+		assert!(!repository(true, r#", "permissions": {"pull": true, "push": true}"#).can_push());
+		assert!(!repository(false, "").can_push());
 	}
 
 	#[test]

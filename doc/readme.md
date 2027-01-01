@@ -53,7 +53,7 @@ To change the order of the views, select one and press `Shift+Up` or `Shift+Down
 - Merge, on an open pull request.
 - Reopen.
 - Mark as read, Mark as done, and Unsubscribe, on a notification.
-- Star or unstar, and watch or unwatch, on a repository.
+- New issue, star or unstar, and watch or unwatch, on a repository.
 - Copy, which copies the item as the list says it.
 - Copy link.
 - Open in browser.
@@ -66,6 +66,8 @@ To change the order of the views, select one and press `Shift+Up` or `Shift+Down
 - Releases, newest first. Gitview loads these the first time you choose them. `Enter` on a release lists its files, then its source code as a zip and a tar.gz. `Enter` or `Download...` on a file asks where to save it, then downloads it with a progress bar. `Release notes` shows what the release says.
 
 `Enter` on an issue or pull request opens its thread.
+
+`New issue...` opens an issue in the repository. See [Writing Issues](#writing-issues).
 
 To open any repository, use `File -> Go to Repository...`. Type `owner/name`, a link to anything in the repository, or only a name for one of your own.
 
@@ -93,7 +95,17 @@ The context key and `Shift+F10` show the same actions as a menu, with Open first
 - `Enter` on a post shows it formatted.
 - The context menu of a post has `Reply with quote...`, `Copy text`, `Copy link`, and `Open in browser`.
 - The `Comment...` button adds a comment. `Ctrl+Enter` posts it.
+- The `Edit...` button changes the selected post, and the context menu has it too. You can edit your own posts, and everyone's in a repository you can push to. Gitview gets the newest text before you edit it. `Ctrl+Enter` saves.
 - In a comment, `@` suggests people to mention: the people in the thread first, then the people GitHub finds as you type. `Up` and `Down` choose one, `Enter` or `Tab` adds it, and `Escape` closes the list. `Ctrl+Space` shows the list again.
+
+### Writing Issues
+To open an issue, press `Ctrl+N` on a repository in the main window, or use the `New issue...` button in the repository's dialog.
+- `Title` is required. `Enter` in it goes to the description.
+- `Description` is optional. `@` suggests people to mention, as in a comment: the people with the most commits in the repository first, then the people GitHub finds as you type.
+- `Create`, or `Ctrl+Enter` in either box, opens the issue.
+- If GitHub refuses the issue, Gitview says why, and the window comes back with your text.
+
+Editing the first post of a thread uses the same window, for an issue or a pull request.
 
 ### Reviewing a Pull Request
 The `Files...` button on a pull request's thread shows its changed files and the review comments on them.
@@ -209,6 +221,7 @@ To change a key, use `File -> Customize Keyboard Shortcuts...`. The Main window 
 - `Enter`: Open.
 - `Ctrl+R`: Comment.
 - `Delete`: Mark as done.
+- `Ctrl+N`: New issue.
 - `Ctrl+Shift+S`: Star or unstar.
 - `Ctrl+Shift+W`: Watch or unwatch.
 - `Ctrl+C`: Copy.

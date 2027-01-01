@@ -28,7 +28,7 @@ pub enum Command {
 
 impl Command {
 	/// Every command, in the order Customize Keyboard Shortcuts lists them.
-	pub const ALL: [Self; 27] = [
+	pub const ALL: [Self; 28] = [
 		Self::Item(Action::Open),
 		Self::Item(Action::Comment),
 		Self::Item(Action::CloseCompleted),
@@ -40,6 +40,7 @@ impl Command {
 		Self::Item(Action::MarkRead),
 		Self::Item(Action::MarkDone),
 		Self::Item(Action::Unsubscribe),
+		Self::Item(Action::NewIssue),
 		Self::Item(Action::Star),
 		Self::Item(Action::Watch),
 		Self::Item(Action::Copy),
@@ -73,6 +74,7 @@ impl Command {
 				Action::MarkRead => "mark_read",
 				Action::MarkDone => "mark_done",
 				Action::Unsubscribe => "unsubscribe",
+				Action::NewIssue => "new_issue",
 				Action::Star | Action::Unstar => "star",
 				Action::Watch | Action::Unwatch => "watch",
 				Action::Copy => "copy",
@@ -108,6 +110,7 @@ impl Command {
 				Action::MarkRead => "Mark as read",
 				Action::MarkDone => "Mark as done",
 				Action::Unsubscribe => "Unsubscribe",
+				Action::NewIssue => "New issue",
 				Action::Star | Action::Unstar => "Star or unstar",
 				Action::Watch | Action::Unwatch => "Watch or unwatch",
 				Action::Copy => "Copy",
@@ -134,6 +137,7 @@ impl Command {
 			Self::Item(Action::Open) => (false, false, "Enter"),
 			Self::Item(Action::Comment) => (true, false, "R"),
 			Self::Item(Action::MarkDone) => (false, false, "Delete"),
+			Self::Item(Action::NewIssue) => (true, false, "N"),
 			Self::Item(Action::Star | Action::Unstar) => (true, true, "S"),
 			// Not Ctrl+W, which closes things elsewhere, so a habit can't change what's watched.
 			Self::Item(Action::Watch | Action::Unwatch) => (true, true, "W"),
@@ -178,6 +182,7 @@ mod tests {
 		assert_eq!(key(Command::Item(Action::Open)), "Enter");
 		assert_eq!(key(Command::Item(Action::Comment)), "Ctrl+R");
 		assert_eq!(key(Command::Item(Action::MarkDone)), "Delete");
+		assert_eq!(key(Command::Item(Action::NewIssue)), "Ctrl+N");
 		assert_eq!(key(Command::Item(Action::Star)), "Ctrl+Shift+S");
 		assert_eq!(key(Command::Item(Action::Watch)), "Ctrl+Shift+W");
 		assert_eq!(key(Command::Item(Action::Copy)), "Ctrl+C");

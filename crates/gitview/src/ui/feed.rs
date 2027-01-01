@@ -4,6 +4,7 @@
 
 use std::{
 	cell::RefCell,
+	collections::HashSet,
 	rc::{Rc, Weak},
 	sync::Arc,
 };
@@ -99,17 +100,42 @@ impl<S: FeedSection, T> Feed<S, T> {
 		let row = self.row;
 		let mut gained = Vec::new();
 		for (section, _, rows) in &mut self.lists {
-			let before = rows.len();
-			rows.extend(items.iter().filter_map(|item| row(*section, item)));
-			if rows.len() > before {
+			let new = unlisted(rows, items.iter().filter_map(|item| row(*section, item)));
+			if !new.is_empty() {
 				gained.push(*section);
 			}
+			rows.extend(new);
 		}
 		gained
 	}
 
 	fn empty_sections(&self) -> Vec<S> {
 		self.lists.iter().filter(|(_, _, rows)| rows.is_empty()).map(|(section, _, _)| *section).collect()
+	}
+}
+
+/// Those of `found` that `rows` doesn't have yet. An item made while the dialog is up pushes the
+/// rest along GitHub's pages, so the next page starts with one already listed.
+fn unlisted(rows: &Rows, found: impl Iterator<Item = (String, String)>) -> Rows {
+	let listed: HashSet<&str> = rows.iter().map(|(key, _)| key.as_str()).collect();
+	found.filter(|(key, _)| !listed.contains(key.as_str())).collect()
+}
+
+/// Adds `item`, just made, as the newest row of the sections that list it. The selection stays
+/// where it is.
+pub fn add_newest<S: FeedSection, T>(feed: &Shared<S, T>, item: &T) {
+	let loading = {
+		let mut inner = feed.borrow_mut();
+		let row = inner.row;
+		for (section, _, rows) in &mut inner.lists {
+			let new = unlisted(rows, row(*section, item).into_iter());
+			rows.splice(0..0, new);
+		}
+		inner.loading
+	};
+	// While pages are on their way, the lists are filled once they arrive.
+	if !loading {
+		show(feed, &Select::Keep);
 	}
 }
 
@@ -504,4 +530,17 @@ pub fn on_rows<S: FeedSection>(
 fn copy_text(live_region: StaticText, text: &str, done: &str) {
 	let message = if Clipboard::get().set_text(text) { done } else { "Gitview couldn't copy that." };
 	live_region::announce(live_region, message);
+}
+
+#[cfg(test)]
+mod tests {
+	use super::unlisted;
+
+	#[test]
+	fn a_row_already_listed_is_not_added_again() {
+		let row = |key: &str| (key.to_owned(), format!("#{key}"));
+		let rows = vec![row("7"), row("6")];
+		assert_eq!(unlisted(&rows, [row("6"), row("5")].into_iter()), [row("5")]);
+		assert_eq!(unlisted(&Vec::new(), [row("6")].into_iter()), [row("6")]);
+	}
 }

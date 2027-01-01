@@ -1,18 +1,34 @@
 use std::{rc::Rc, sync::Arc};
 
-use gitview_core::{Client, models::Comment};
+use gitview_core::{Client, Error, models::Comment};
 use wordsmith::completion::{Completer, Detail, Pool, Search, Speech, Suggestion, Trigger};
 use wx_utils::{
-	dialog_padding,
+	dialog_padding, show_error,
 	tasks::{background_blocking, spawn_for},
 };
 use wxdragon::{event::KeyboardEvent, prelude::*};
 
+use super::is_plain_enter_key;
 use crate::ui::{live, notice};
 
 const COMMENT_SIZE: Size = Size { width: 500, height: 200 };
 /// The first send button's ID. Each one after it takes the next.
 const ID_SEND: i32 = ID_HIGHEST + 300;
+
+/// What's written in a comment window.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Draft {
+	/// An issue's title. `None` for a comment, which has none, and its window no field for one.
+	pub title: Option<String>,
+	pub body: String,
+}
+
+impl Draft {
+	/// Whether there's enough to send. An issue needs only its title, which the window asks for.
+	fn is_ready(&self) -> bool {
+		self.title.as_ref().map_or_else(|| !self.body.trim().is_empty(), |title| !title.trim().is_empty())
+	}
+}
 
 /// What a comment window asks for.
 pub struct Ask {
@@ -62,23 +78,40 @@ pub fn post_comment<P: WxWidget + WxEvtHandler + Copy + 'static>(
 		sends: vec!["&Post"],
 		suggestion: SuggestionButton::Hidden,
 	};
-	let mut text = initial.to_owned();
+	let draft = Draft { title: None, body: initial.to_owned() };
 	spawn_for(&parent, async move {
 		let mentions = Mentions::new(Arc::clone(&client), people).await;
-		while let Some((_, body)) = show_comment_dialog(&parent, &ask, &text, &mentions) {
-			let (client, repo, posted) = (Arc::clone(&client), repo.clone(), body.clone());
-			match background_blocking(move || client.add_comment(&repo, number, &posted)).await {
-				Ok(comment) => {
-					done(comment);
-					return;
-				}
-				Err(error) => {
-					notice::error(&parent, error, "Could Not Post Comment");
-					text = body;
-				}
-			}
+		let send = move |client: &Client, draft: &Draft| client.add_comment(&repo, number, &draft.body);
+		if let Some(comment) =
+			write_until_sent(&parent, &client, &ask, draft, &mentions, "Could Not Post Comment", send).await
+		{
+			done(comment);
 		}
 	});
+}
+
+/// Shows the window `ask` describes, starting from `draft`, and sends what's written with `send`.
+/// When that fails, the error shows under `failed`, and the window comes back with everything still
+/// in it. Returns what `send` does, or `None` when the user cancels.
+#[expect(clippy::future_not_send, reason = "it runs on the UI thread, where the windows live")]
+pub async fn write_until_sent<T: Send + 'static>(
+	parent: &dyn WxWidget,
+	client: &Arc<Client>,
+	ask: &Ask,
+	mut draft: Draft,
+	mentions: &Mentions,
+	failed: &str,
+	send: impl Fn(&Client, &Draft) -> Result<T, Error> + Send + Sync + 'static,
+) -> Option<T> {
+	let send = Arc::new(send);
+	loop {
+		(_, draft) = show_writing_dialog(parent, ask, &draft, mentions)?;
+		let (client, send, written) = (Arc::clone(client), Arc::clone(&send), draft.clone());
+		match background_blocking(move || send(&client, &written)).await {
+			Ok(made) => return Some(made),
+			Err(error) => notice::error(parent, error, failed),
+		}
+	}
 }
 
 /// Who the comment box suggests after `@`.
@@ -139,28 +172,48 @@ pub fn show_comment_dialog(
 	initial: &str,
 	mentions: &Mentions,
 ) -> Option<(usize, String)> {
+	let draft = Draft { title: None, body: initial.to_owned() };
+	show_writing_dialog(parent, ask, &draft, mentions).map(|(button, draft)| (button, draft.body))
+}
+
+/// Asks for a comment with `ask`, or for an issue when `initial` has a title, starting from
+/// `initial`. Returns the index of the send button pressed and what was written, or `None` when the
+/// user cancels or leaves a comment blank. An issue can go without a description, but the window
+/// stays up until it has a title.
+fn show_writing_dialog(
+	parent: &dyn WxWidget,
+	ask: &Ask,
+	initial: &Draft,
+	mentions: &Mentions,
+) -> Option<(usize, Draft)> {
 	let dialog = Dialog::builder(parent, &ask.title).build();
 	let panel = Panel::builder(&dialog).build();
 	let padding = dialog_padding(&dialog);
+	let title = initial.title.as_deref().map(|title| {
+		let label = StaticText::builder(&panel).with_label("&Title:").build();
+		(label, TextCtrl::builder(&panel).with_value(title).build())
+	});
+	let title_field = title.as_ref().map(|(_, field)| *field);
 	let label = StaticText::builder(&panel).with_label(ask.label).build();
 	let text = TextCtrl::builder(&panel)
-		.with_value(initial)
+		.with_value(&initial.body)
 		.with_style(TextCtrlStyle::MultiLine)
 		.with_size(COMMENT_SIZE)
 		.build();
 	// Shown under the text while there are suggestions. The focus stays in the text, which says
 	// the one picked, so the list is only for clicking.
 	let suggestions = ListBox::builder(&panel).build();
-	let suggest_button = (!matches!(ask.suggestion, SuggestionButton::Hidden)).then(|| {
-		let button = Button::builder(&panel).with_label("Insert su&ggestion").build();
-		if let SuggestionButton::Inserts(block) = &ask.suggestion {
-			let block = block.clone();
-			button.on_click(move |_| insert_block(text, &block));
-		} else {
-			button.enable(false);
+	let suggest_button = suggestion_button(panel, &ask.suggestion, text);
+	let submit = move |id: i32| {
+		if let Some(field) = title_field
+			&& field.get_value().trim().is_empty()
+		{
+			show_error(&dialog, "An issue needs a title.", "Title Missing");
+			field.set_focus();
+			return;
 		}
-		button
-	});
+		dialog.end_modal(id);
+	};
 	let send_id = |index: usize| ID_SEND + i32::try_from(index).unwrap_or_default();
 	let send_buttons: Vec<Button> = ask
 		.sends
@@ -169,7 +222,7 @@ pub fn show_comment_dialog(
 		.map(|(index, label)| {
 			let id = send_id(index);
 			let button = Button::builder(&panel).with_id(id).with_label(label).build();
-			button.on_click(move |_| dialog.end_modal(id));
+			button.on_click(move |_| submit(id));
 			button
 		})
 		.collect();
@@ -182,16 +235,9 @@ pub fn show_comment_dialog(
 	// Speaks the suggestions. Made after the other controls, so no screen reader takes it for
 	// one's label.
 	let live_region = live::live_region(&panel);
-	text.on_key_down(move |event| {
-		if let WindowEventData::Keyboard(ref key) = event
-			&& key.control_down()
-			&& key.get_key_code() == Some(WXK_RETURN)
-		{
-			dialog.end_modal(ctrl_enter);
-			return;
-		}
-		event.skip(true);
-	});
+	for field in [Some(text), title_field].into_iter().flatten() {
+		on_ctrl_enter(field, move || submit(ctrl_enter));
+	}
 	let speak = Rc::new(move |message: &str, _: Speech| live_region::announce(live_region, message));
 	let (completer, timer) = Completer::new(
 		&dialog,
@@ -208,33 +254,84 @@ pub fn show_comment_dialog(
 	// first, and Escape closes the suggestions before the dialog.
 	dialog.bind_internal(EventType::CHAR_HOOK, move |event| {
 		let key = KeyboardEvent::new(event);
-		key.event.skip(!completer.handle_key(&key));
+		// Enter in the title goes on to the description, rather than sending an issue without one.
+		let leaves_title = title_field.is_some_and(|field| field.has_focus()) && is_plain_enter_key(&key);
+		if leaves_title {
+			text.set_focus();
+		}
+		key.event.skip(!leaves_title && !completer.handle_key(&key));
 	});
 	let content = BoxSizer::builder(Orientation::Vertical).build();
+	if let Some((title_label, field)) = &title {
+		content.add(title_label, 0, SizerFlag::Left | SizerFlag::Right | SizerFlag::Top, padding);
+		content.add(field, 0, SizerFlag::Expand | SizerFlag::Left | SizerFlag::Right | SizerFlag::Top, padding);
+	}
 	content.add(&label, 0, SizerFlag::Left | SizerFlag::Right | SizerFlag::Top, padding);
 	content.add(&text, 1, SizerFlag::Expand | SizerFlag::All, padding);
 	content.add(&suggestions, 0, SizerFlag::Expand | SizerFlag::Left | SizerFlag::Right, padding);
-	let button_row = BoxSizer::builder(Orientation::Horizontal).build();
-	if let Some(button) = &suggest_button {
-		button_row.add(button, 0, SizerFlag::empty(), 0);
-	}
-	button_row.add_stretch_spacer(1);
-	for button in send_buttons.iter().chain([&cancel_button]) {
-		button_row.add(button, 0, SizerFlag::Left, padding);
-	}
+	let button_row = button_row(suggest_button, &send_buttons, cancel_button, padding);
 	content.add_sizer(&button_row, 0, SizerFlag::Expand | SizerFlag::All, padding);
 	panel.set_sizer(content, true);
 	let frame = BoxSizer::builder(Orientation::Vertical).build();
 	frame.add(&panel, 1, SizerFlag::Expand, 0);
 	dialog.set_sizer_and_fit(frame, true);
 	dialog.centre();
-	text.set_focus();
 	text.set_insertion_point_end();
+	let first = title_field.unwrap_or(text);
+	first.set_focus();
+	first.set_insertion_point_end();
 	let pressed = usize::try_from(dialog.show_modal() - ID_SEND).ok().filter(|&index| index < ask.sends.len());
-	let result = pressed.map(|index| (index, text.get_value())).filter(|(_, body)| !body.trim().is_empty());
+	let result = pressed
+		.map(|index| {
+			let title = title_field.map(|field| field.get_value().trim().to_owned());
+			(index, Draft { title, body: text.get_value() })
+		})
+		.filter(|(_, draft)| draft.is_ready());
 	timer.stop();
 	dialog.destroy();
 	result
+}
+
+/// The window's buttons: the suggestion on the left, and the ones that close it on the right.
+fn button_row(suggestion: Option<Button>, sends: &[Button], cancel: Button, padding: i32) -> BoxSizer {
+	let row = BoxSizer::builder(Orientation::Horizontal).build();
+	if let Some(button) = &suggestion {
+		row.add(button, 0, SizerFlag::empty(), 0);
+	}
+	row.add_stretch_spacer(1);
+	for button in sends.iter().chain([&cancel]) {
+		row.add(button, 0, SizerFlag::Left, padding);
+	}
+	row
+}
+
+/// The button that puts a suggested change in `text`, when the window has one.
+fn suggestion_button(panel: Panel, suggestion: &SuggestionButton, text: TextCtrl) -> Option<Button> {
+	if matches!(suggestion, SuggestionButton::Hidden) {
+		return None;
+	}
+	let button = Button::builder(&panel).with_label("Insert su&ggestion").build();
+	if let SuggestionButton::Inserts(block) = suggestion {
+		let block = block.clone();
+		button.on_click(move |_| insert_block(text, &block));
+	} else {
+		button.enable(false);
+	}
+	Some(button)
+}
+
+/// Runs `press` when Ctrl+Enter is pressed in `field`.
+fn on_ctrl_enter(field: TextCtrl, press: impl Fn() + 'static) {
+	field.on_key_down(move |event| {
+		if let WindowEventData::Keyboard(ref key) = event
+			&& key.control_down()
+			&& key.get_key_code() == Some(WXK_RETURN)
+		{
+			press();
+			return;
+		}
+		event.skip(true);
+	});
 }
 
 /// Inserts `block` at the caret in `text` on lines of its own, and puts the focus back there.
@@ -243,4 +340,20 @@ fn insert_block(text: TextCtrl, block: &str) {
 	let lead = if line_start { "" } else { "\n" };
 	text.write_text(&format!("{lead}{block}\n"));
 	text.set_focus();
+}
+
+#[cfg(test)]
+mod tests {
+	use super::Draft;
+
+	#[test]
+	fn a_comment_needs_text_and_an_issue_needs_only_a_title() {
+		let ready = |title: Option<&str>, body: &str| {
+			Draft { title: title.map(str::to_owned), body: body.to_owned() }.is_ready()
+		};
+		assert!(ready(None, "Done."));
+		assert!(!ready(None, " \n"));
+		assert!(ready(Some("It freezes"), ""));
+		assert!(!ready(Some(" "), "When I open it."));
+	}
 }

@@ -19,7 +19,7 @@ use wx_utils::{
 use wxdragon::prelude::*;
 
 use super::{
-	open_issue,
+	new_issue, open_issue,
 	page::show_page,
 	release::{open_release, release_link, release_row},
 };
@@ -105,6 +105,7 @@ pub fn open_repository<P: WxWidget + WxEvtHandler + Copy + 'static>(parent: P, c
 	}
 	// Made after the lists and before Close, so it comes between them in the tab order.
 	let branches = BranchPicker::new(dialog);
+	let new_issue_button = Button::builder(&dialog).with_label("&New issue...").build();
 	let close_button = Button::builder(&dialog).with_id(ID_CANCEL).with_label("Close").build();
 	dialog.set_escape_id(ID_CANCEL);
 	let feeds = RepositoryFeeds::new(&sections, lists);
@@ -114,6 +115,19 @@ pub fn open_repository<P: WxWidget + WxEvtHandler + Copy + 'static>(parent: P, c
 	// Speaks what copying did. Made after the lists, so no screen reader takes it for a label.
 	let live_region = live::live_region(&dialog);
 	feed::on_rows(dialog, &sections, live_region, row_actions(dialog, &client, &repo));
+	{
+		// Held weakly, as at the lists' ends.
+		let (client, repo, open_issues) = (Arc::clone(&client), repo.clone(), Rc::downgrade(&open_issues));
+		new_issue_button.on_click(move |_| {
+			let open_issues = open_issues.clone();
+			new_issue(dialog, Arc::clone(&client), repo.clone(), move |issue| {
+				if let Some(feed) = open_issues.upgrade() {
+					feed::add_newest(&feed, &issue);
+				}
+				live_region::announce(live_region, &format!("Issue #{} created.", issue.number));
+			});
+		});
+	}
 	let (commits_client, commits_repo) = (Arc::clone(&client), repo.clone());
 	feed::start(
 		dialog,
@@ -162,7 +176,11 @@ pub fn open_repository<P: WxWidget + WxEvtHandler + Copy + 'static>(parent: P, c
 	content.add_sizer(&sections.sizer(3), 1, SizerFlag::Expand, 0);
 	let below_lists = SizerFlag::Left | SizerFlag::Right | SizerFlag::Bottom;
 	content.add_sizer(&branches.row(padding), 0, SizerFlag::Expand | below_lists, padding);
-	content.add(&close_button, 0, SizerFlag::AlignRight | below_lists, padding);
+	let button_row = BoxSizer::builder(Orientation::Horizontal).build();
+	button_row.add(&new_issue_button, 0, SizerFlag::empty(), 0);
+	button_row.add_stretch_spacer(1);
+	button_row.add(&close_button, 0, SizerFlag::empty(), 0);
+	content.add_sizer(&button_row, 0, SizerFlag::Expand | below_lists, padding);
 	dialog.set_sizer_and_fit(content, true);
 	dialog.centre();
 	sections.current_list().set_focus();

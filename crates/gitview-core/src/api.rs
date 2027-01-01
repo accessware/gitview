@@ -10,7 +10,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use ureq::RequestBuilder;
+use ureq::{RequestBuilder, typestate::WithBody};
 
 use crate::{
 	Error,
@@ -42,6 +42,13 @@ const BRANCH_PAGES: usize = 10;
 
 #[derive(Serialize)]
 struct NewComment<'a> {
+	body: &'a str,
+}
+
+/// An issue's title and description, for a new one or an edit.
+#[derive(Serialize)]
+struct IssueText<'a> {
+	title: &'a str,
 	body: &'a str,
 }
 
@@ -941,12 +948,55 @@ impl Client {
 	}
 
 	pub fn add_comment(&self, repo: &str, number: u64, body: &str) -> Result<Comment, Error> {
-		Ok(self
-			.authorize(self.agent.post(format!("{API_URL}/repos/{repo}/issues/{number}/comments")))
+		let url = format!("{API_URL}/repos/{repo}/issues/{number}/comments");
+		self.send_text(self.agent.post(url), NewComment { body })
+	}
+
+	/// Comment `id` on an issue or pull request of `repo` (`owner/name`), as it is now.
+	pub fn comment(&self, repo: &str, id: u64) -> Result<Comment, Error> {
+		self.get_rendered(&format!("/repos/{repo}/issues/comments/{id}"))
+	}
+
+	/// Replaces the text of comment `id` with `body`, and returns it as GitHub then has it.
+	pub fn edit_comment(&self, repo: &str, id: u64, body: &str) -> Result<Comment, Error> {
+		let url = format!("{API_URL}/repos/{repo}/issues/comments/{id}");
+		self.send_text(self.agent.patch(url), NewComment { body })
+	}
+
+	/// Opens an issue in `repo` (`owner/name`).
+	pub fn create_issue(&self, repo: &str, title: &str, body: &str) -> Result<Issue, Error> {
+		self.send_text(self.agent.post(format!("{API_URL}/repos/{repo}/issues")), IssueText { title, body })
+	}
+
+	/// Replaces the title and description of issue or pull request `number`, and returns it as
+	/// GitHub then has it. Pull requests are issues too, so this edits both.
+	pub fn edit_issue(&self, repo: &str, number: u64, title: &str, body: &str) -> Result<Issue, Error> {
+		self.send_text(self.agent.patch(format!("{API_URL}/repos/{repo}/issues/{number}")), IssueText { title, body })
+	}
+
+	/// The people with the most commits in `repo` (`owner/name`), most first, without bots.
+	pub fn contributors(&self, repo: &str) -> Result<Vec<User>, Error> {
+		let mut users: Vec<User> = self.get(&format!("/repos/{repo}/contributors?per_page=30"))?;
+		users.retain(|user| !user.is_bot());
+		Ok(users)
+	}
+
+	/// Sends something the user wrote, and returns what GitHub made of it, or its reason for
+	/// refusing, such as that the repository has issues turned off.
+	fn send_text<T: DeserializeOwned>(
+		&self,
+		request: RequestBuilder<WithBody>,
+		text: impl Serialize,
+	) -> Result<T, Error> {
+		let mut response = self
+			.authorize(request)
 			.header("Accept", HTML_ACCEPT)
-			.send_json(NewComment { body })?
-			.body_mut()
-			.read_json()?)
+			.config()
+			.http_status_as_error(false)
+			.build()
+			.send_json(text)?;
+		refusal(&mut response)?;
+		Ok(response.body_mut().read_json()?)
 	}
 
 	// Spaces are the only character the qualifiers here need escaping for; `:`, `@` and `-`

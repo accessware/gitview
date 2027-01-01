@@ -14,7 +14,14 @@ use wxdragon::{
 	utils::{BrowserLaunchFlags, launch_default_browser},
 };
 
-use super::{comment::post_comment, merge::merge_pull_request, open_on_enter, page::show_page, review::open_review};
+use super::{
+	comment::post_comment,
+	issue::{edit_comment, edit_issue},
+	merge::merge_pull_request,
+	open_on_enter,
+	page::show_page,
+	review::open_review,
+};
 use crate::ui::{
 	live, notice,
 	text::{body_html, checks_html, checks_summary, comment_count, local_time, post_label, post_text},
@@ -26,10 +33,46 @@ const ID_REPLY: i32 = ID_HIGHEST + 201;
 const ID_COPY_TEXT: i32 = ID_HIGHEST + 202;
 const ID_COPY_LINK: i32 = ID_HIGHEST + 203;
 const ID_OPEN_IN_BROWSER: i32 = ID_HIGHEST + 204;
+const ID_EDIT: i32 = ID_HIGHEST + 205;
+
+/// What a post is on GitHub, which decides how it's edited.
+#[derive(Clone, Copy)]
+enum PostKind {
+	/// The issue or pull request itself: its title and description.
+	Opening,
+	/// The comment with this id.
+	Comment(u64),
+}
+
+/// Which posts the signed-in user may edit.
+#[derive(Default)]
+struct Editing {
+	/// Their login, when it's known.
+	me: Option<String>,
+	/// Whether they can push to the repository, which lets them edit everyone's.
+	everyone: bool,
+}
+
+impl Editing {
+	/// Asks GitHub. What it doesn't say, the user is taken not to be allowed.
+	fn load(client: &Client, repo: &str) -> Self {
+		let everyone = client
+			.repository(repo)
+			.inspect_err(|error| tracing::warn!(%error, "couldn't load what the user may edit"))
+			.is_ok_and(|repository| repository.can_push());
+		Self { me: client.login().ok(), everyone }
+	}
+
+	fn allows(&self, author: &str) -> bool {
+		self.everyone || self.me.as_deref().is_some_and(|me| me.eq_ignore_ascii_case(author))
+	}
+}
 
 /// One entry in the thread: the issue's own description, or a comment on it.
 #[derive(Clone)]
 struct Post {
+	kind: PostKind,
+	author: String,
 	/// What the list shows: who wrote it and when, then the whole text, line breaks and all.
 	label: String,
 	heading: String,
@@ -42,49 +85,35 @@ struct Post {
 }
 
 impl Post {
-	/// A post, whose list row `label` makes from its text.
-	fn new(
-		heading: String,
-		meta: String,
-		html: String,
-		markdown: Option<&str>,
-		url: &str,
-		label: impl FnOnce(&str) -> String,
-	) -> Self {
-		let text = post_text(&html);
-		Self {
-			label: label(&text),
-			heading,
-			meta,
-			html,
-			markdown: markdown.unwrap_or_default().trim().to_owned(),
-			url: url.to_owned(),
-		}
-	}
-
 	fn of_issue(issue: &Issue) -> Self {
 		let kind = if issue.is_pull_request() { "pull request" } else { "issue" };
 		let (author, time) = (issue.user.login.as_str(), local_time(&issue.created_at));
-		Self::new(
-			format!("{} #{}", issue.title, issue.number),
-			format!("{author} opened this {kind} on {time}"),
-			body_html(issue.body_html.as_deref(), issue.body.as_deref()),
-			issue.body.as_deref(),
-			&issue.html_url,
-			|text| post_label(author, &time, Some(kind), text),
-		)
+		let html = body_html(issue.body_html.as_deref(), issue.body.as_deref());
+		Self {
+			kind: PostKind::Opening,
+			author: author.to_owned(),
+			label: post_label(author, &time, Some(kind), &post_text(&html)),
+			heading: format!("{} #{}", issue.title, issue.number),
+			meta: format!("{author} opened this {kind} on {time}"),
+			html,
+			markdown: issue.body.as_deref().unwrap_or_default().trim().to_owned(),
+			url: issue.html_url.clone(),
+		}
 	}
 
 	fn of_comment(comment: &Comment) -> Self {
 		let (author, time) = (comment.user.login.as_str(), local_time(&comment.created_at));
-		Self::new(
-			format!("{author} commented on {time}"),
-			String::new(),
-			body_html(comment.body_html.as_deref(), comment.body.as_deref()),
-			comment.body.as_deref(),
-			&comment.html_url,
-			|text| post_label(author, &time, None, text),
-		)
+		let html = body_html(comment.body_html.as_deref(), comment.body.as_deref());
+		Self {
+			kind: PostKind::Comment(comment.id),
+			author: author.to_owned(),
+			label: post_label(author, &time, None, &post_text(&html)),
+			heading: format!("{author} commented on {time}"),
+			meta: String::new(),
+			html,
+			markdown: comment.body.as_deref().unwrap_or_default().trim().to_owned(),
+			url: comment.html_url.clone(),
+		}
 	}
 
 	/// The markdown with each line quoted, then a blank line to start the reply on.
@@ -105,6 +134,99 @@ impl Post {
 	}
 }
 
+/// An open thread: its posts, and what can be done with the selected one.
+#[derive(Clone)]
+struct Thread {
+	dialog: Dialog,
+	list: ListBox,
+	edit_button: Button,
+	live_region: StaticText,
+	client: Arc<Client>,
+	repo: String,
+	number: u64,
+	/// In the order `list` shows them. Posts only ever join at the end.
+	posts: Rc<RefCell<Vec<Post>>>,
+	/// Who to suggest after "@": the people who commented, the most recent first, then who opened it.
+	people: Rc<[String]>,
+	editing: Rc<Editing>,
+}
+
+impl Thread {
+	/// A copy of the selected post, since replying opens a dialog, and a comment finishing
+	/// meanwhile adds to the list.
+	fn selected_post(&self) -> Option<Post> {
+		self.list.get_selection().and_then(|index| self.posts.borrow().get(index as usize).cloned())
+	}
+
+	/// Shows the selected post formatted.
+	fn open_post(&self) {
+		if let Some(post) = self.selected_post() {
+			show_page(&self.dialog, &post.heading, &post.meta, &post.html);
+		}
+	}
+
+	/// Whether there's a selected post that the user may edit.
+	fn may_edit(&self) -> bool {
+		self.selected_post().is_some_and(|post| self.editing.allows(&post.author))
+	}
+
+	fn update_edit_button(&self) {
+		self.edit_button.enable(self.may_edit());
+	}
+
+	/// Asks for a comment, starting from `initial`, and adds it once it's posted.
+	fn reply(&self, initial: &str) {
+		let thread = self.clone();
+		let (client, repo, people) = (Arc::clone(&self.client), self.repo.clone(), self.people.to_vec());
+		post_comment(self.dialog, client, repo, self.number, initial, people, move |comment| {
+			let post = Post::of_comment(&comment);
+			// The newest post goes at the end of the conversation.
+			thread.list.append(&post.label);
+			thread.posts.borrow_mut().push(post);
+			thread.list.set_selection(thread.list.get_count() - 1, true);
+			thread.update_edit_button();
+			thread.list.set_focus();
+		});
+	}
+
+	/// Edits the selected post, and shows it as it then is.
+	fn edit(&self) {
+		let (Some(index), Some(post)) = (self.list.get_selection(), self.selected_post()) else {
+			return;
+		};
+		let thread = self.clone();
+		let (client, repo, people) = (Arc::clone(&self.client), self.repo.clone(), self.people.to_vec());
+		match post.kind {
+			PostKind::Opening => edit_issue(self.dialog, client, repo, self.number, people, move |issue| {
+				thread.dialog.set_label(&thread_title(&thread.repo, &issue));
+				thread.show_edited(index, Post::of_issue(&issue));
+			}),
+			PostKind::Comment(id) => {
+				edit_comment(self.dialog, client, repo, self.number, id, people, move |comment| {
+					thread.show_edited(index, Post::of_comment(&comment));
+				});
+			}
+		}
+	}
+
+	/// Puts `post`, just saved, in place of the one at `index`.
+	fn show_edited(&self, index: u32, post: Post) {
+		self.list.set_string(index, &post.label);
+		if let Some(edited) = self.posts.borrow_mut().get_mut(index as usize) {
+			*edited = post;
+		}
+		self.list.set_selection(index, true);
+		self.update_edit_button();
+		self.list.set_focus();
+		live_region::announce(self.live_region, "Saved.");
+	}
+}
+
+/// What a thread's window is called.
+fn thread_title(repo: &str, issue: &Issue) -> String {
+	format!("{repo}#{}: {}", issue.number, issue.title)
+}
+
 /// Loads issue or pull request `number` in `repo` (`owner/name`) and shows its thread.
 pub fn open_issue<P: WxWidget + WxEvtHandler + Copy + 'static>(
 	parent: P,
@@ -112,11 +234,13 @@ pub fn open_issue<P: WxWidget + WxEvtHandler + Copy + 'static>(
 	repo: String,
 	number: u64,
 ) {
-	// Both start now, so they travel side by side.
+	// All start now, so they travel side by side.
 	let (issue_client, issue_repo) = (Arc::clone(&client), repo.clone());
 	let issue = background_blocking(move || issue_client.issue(&issue_repo, number));
 	let (comments_client, comments_repo) = (Arc::clone(&client), repo.clone());
 	let comments = background_blocking(move || comments_client.comments(&comments_repo, number));
+	let (editing_client, editing_repo) = (Arc::clone(&client), repo.clone());
+	let editing = background_blocking(move || Editing::load(&editing_client, &editing_repo));
 	spawn_for(&parent, async move {
 		let issue = match issue.await {
 			Ok(issue) => issue,
@@ -145,7 +269,7 @@ pub fn open_issue<P: WxWidget + WxEvtHandler + Copy + 'static>(
 				.ok(),
 			None => None,
 		};
-		show_thread_dialog(&parent, client, repo, &issue, &comments, status.as_ref());
+		show_thread_dialog(&parent, client, repo, &issue, &comments, status.as_ref(), editing.await);
 	});
 }
 
@@ -156,9 +280,10 @@ fn show_thread_dialog(
 	issue: &Issue,
 	comments: &[Comment],
 	status: Option<&PullRequestStatus>,
+	editing: Editing,
 ) {
 	let number = issue.number;
-	let dialog = Dialog::builder(parent, &format!("{repo}#{number}: {}", issue.title)).build();
+	let dialog = Dialog::builder(parent, &thread_title(&repo, issue)).build();
 	let padding = dialog_padding(&dialog);
 	let summary = thread_summary(issue, status);
 	let label = StaticText::builder(&dialog).with_label(&format!("&Thread. {summary}")).build();
@@ -172,8 +297,8 @@ fn show_thread_dialog(
 		list.append(&post.label);
 	}
 	list.set_selection(0, true);
-	let posts = Rc::new(RefCell::new(posts));
 	let comment_button = Button::builder(&dialog).with_label("&Comment...").build();
+	let edit_button = Button::builder(&dialog).with_label("&Edit...").build();
 	let files_button = issue.is_pull_request().then(|| files_button(dialog, Arc::clone(&client), repo.clone(), number));
 	// Only for an open pull request the user may merge, which the status says.
 	let mergeable = issue.is_open() && status.is_some_and(|status| status.merge.open && status.merge.allowed);
@@ -189,44 +314,23 @@ fn show_thread_dialog(
 	});
 	let close_button = Button::builder(&dialog).with_id(ID_CANCEL).with_label("Close").build();
 	dialog.set_escape_id(ID_CANCEL);
-	// Handlers get a copy of the post, since replying opens a dialog, and a comment finishing
-	// meanwhile adds to the list.
-	let selected_post = {
-		let posts = Rc::clone(&posts);
-		move || list.get_selection().and_then(|index| posts.borrow().get(index as usize).cloned())
+	let people = comments.iter().rev().map(|comment| &comment.user.login).chain([&issue.user.login]).cloned().collect();
+	let thread = Thread {
+		dialog,
+		list,
+		edit_button,
+		live_region,
+		client,
+		repo,
+		number,
+		posts: Rc::new(RefCell::new(posts)),
+		people,
+		editing: Rc::new(editing),
 	};
-	let open_post = {
-		let selected_post = selected_post.clone();
-		move || {
-			if let Some(post) = selected_post() {
-				show_page(&dialog, &post.heading, &post.meta, &post.html);
-			}
-		}
-	};
-	// Who to suggest after "@": the people who commented, the most recent first, then who opened it.
-	let people: Rc<[String]> =
-		comments.iter().rev().map(|comment| &comment.user.login).chain([&issue.user.login]).cloned().collect();
-	let reply = move |initial: String| {
-		let posts = Rc::clone(&posts);
-		let people = people.to_vec();
-		post_comment(dialog, Arc::clone(&client), repo.clone(), number, &initial, people, move |comment| {
-			let post = Post::of_comment(&comment);
-			// The newest post goes at the end of the conversation.
-			list.append(&post.label);
-			posts.borrow_mut().push(post);
-			list.set_selection(list.get_count() - 1, true);
-			list.set_focus();
-		});
-	};
-	// Enter or a double-click on a post shows it formatted.
-	open_on_enter(dialog, list, open_post.clone());
-	let open_on_double_click = open_post.clone();
-	list.on_item_double_clicked(move |_| open_on_double_click());
-	let comment_reply = reply.clone();
-	comment_button.on_click(move |_| comment_reply(String::new()));
-	bind_post_menu(list, live_region, selected_post, open_post, reply);
+	bind_posts(&thread, comment_button);
 	let button_row = BoxSizer::builder(Orientation::Horizontal).build();
 	button_row.add(&comment_button, 0, SizerFlag::empty(), 0);
+	button_row.add(&edit_button, 0, SizerFlag::Left, padding);
 	if let Some(files_button) = &files_button {
 		button_row.add(files_button, 0, SizerFlag::Left, padding);
 	}
@@ -276,7 +380,6 @@ fn files_button(dialog: Dialog, client: Arc<Client>, repo: String, number: u64) 
 	button
 }
 
-/// The context menu on a post, and what its choices do.
 /// What the thread's label says about it: its kind, state, and comments, and for a pull request
 /// whether it's a draft, its review, whether it conflicts, and its checks, each only when there's
 /// something to say.
@@ -302,18 +405,37 @@ fn thread_summary(issue: &Issue, status: Option<&PullRequestStatus>) -> String {
 	summary
 }
 
-fn bind_post_menu(
-	list: ListBox,
-	live_region: StaticText,
-	selected_post: impl Fn() -> Option<Post> + 'static,
-	open_post: impl Fn() + 'static,
-	reply: impl Fn(String) + 'static,
-) {
+/// Puts what can be done with a thread's posts on its keys, its buttons, and its context menu.
+fn bind_posts(thread: &Thread, comment_button: Button) {
+	let Thread { dialog, list, edit_button, .. } = *thread;
+	// Enter or a double-click on a post shows it formatted.
+	let opened = thread.clone();
+	open_on_enter(dialog, list, move || opened.open_post());
+	let opened = thread.clone();
+	list.on_item_double_clicked(move |_| opened.open_post());
+	// Edit is only for a post the user may edit.
+	thread.update_edit_button();
+	let moved = thread.clone();
+	list.on_selection_changed(move |_| moved.update_edit_button());
+	let commented = thread.clone();
+	comment_button.on_click(move |_| commented.reply(""));
+	let edited = thread.clone();
+	edit_button.on_click(move |_| edited.edit());
+	bind_post_menu(thread.clone());
+}
+
+/// The context menu on a post, and what its choices do.
+fn bind_post_menu(thread: Thread) {
+	let (list, live_region) = (thread.list, thread.live_region);
+	let shown = thread.clone();
 	// ListBox has no menu event methods of its own, so the events are bound directly.
 	list.bind_internal(EventType::CONTEXT_MENU, move |_| {
 		let mut menu = Menu::builder().build();
 		menu.append(ID_OPEN_POST, "&Open\tEnter", "Show this post formatted", ItemKind::Normal);
 		menu.append(ID_REPLY, "&Reply with quote...", "Comment, quoting this post", ItemKind::Normal);
+		if shown.may_edit() {
+			menu.append(ID_EDIT, "&Edit...", "Change what this post says", ItemKind::Normal);
+		}
 		menu.append_separator();
 		menu.append(ID_COPY_TEXT, "Copy &text", "Copy this post's text", ItemKind::Normal);
 		menu.append(ID_COPY_LINK, "Copy &link", "Copy the link to this post", ItemKind::Normal);
@@ -323,11 +445,7 @@ fn bind_post_menu(
 	});
 	list.bind_internal(EventType::MENU, move |event| {
 		let id = event.get_id();
-		if id == ID_OPEN_POST {
-			open_post();
-			return;
-		}
-		let Some(post) = selected_post() else {
+		let Some(post) = thread.selected_post() else {
 			return;
 		};
 		let copy = |text: &str, done: &str| {
@@ -335,7 +453,9 @@ fn bind_post_menu(
 			live_region::announce(live_region, message);
 		};
 		match id {
-			ID_REPLY => reply(post.quote()),
+			ID_OPEN_POST => thread.open_post(),
+			ID_REPLY => thread.reply(&post.quote()),
+			ID_EDIT => thread.edit(),
 			ID_COPY_TEXT => copy(post.text(), "Text copied."),
 			ID_COPY_LINK => copy(&post.url, "Link copied."),
 			ID_OPEN_IN_BROWSER => {
@@ -345,4 +465,18 @@ fn bind_post_menu(
 			_ => event.skip(true),
 		}
 	});
+}
+
+#[cfg(test)]
+mod tests {
+	use super::Editing;
+
+	#[test]
+	fn people_edit_their_own_posts_and_those_who_can_push_edit_everyones() {
+		let own = Editing { me: Some("trypsynth".to_owned()), everyone: false };
+		assert!(own.allows("trypsynth") && own.allows("Trypsynth"));
+		assert!(!own.allows("hexxbyte"));
+		assert!(Editing { me: None, everyone: true }.allows("hexxbyte"));
+		assert!(!Editing::default().allows("hexxbyte"));
+	}
 }
