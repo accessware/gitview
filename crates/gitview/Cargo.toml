@@ -33,4 +33,6 @@ shipfitter = { version = "0.2.6", features = ["docs", "windows-resources"] }
 workspace = true
 
 [target."cfg(windows)".dependencies]
+tauri-winrt-notification = "0.9.0"
 windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+windows-registry = "0.101.0"

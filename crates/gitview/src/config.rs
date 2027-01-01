@@ -28,6 +28,7 @@ pub struct Config {
 	/// The row templates the user has changed.
 	pub templates: Templates,
 	pub updates: Updates,
+	pub notifications: Notifications,
 	/// The order each view is sorted in, by the view's name and the order's.
 	pub sorts: BTreeMap<String, String>,
 	/// What each view shows, by the view's name and the filter's.
@@ -66,6 +67,20 @@ pub struct Updates {
 impl Default for Updates {
 	fn default() -> Self {
 		Self { channel: Channel::for_this_build(), check_on_startup: true }
+	}
+}
+
+/// How Gitview tells the user what arrives while it runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Notifications {
+	/// Whether new GitHub notifications show as desktop notifications.
+	pub desktop: bool,
+}
+
+impl Default for Notifications {
+	fn default() -> Self {
+		Self { desktop: true }
 	}
 }
 
@@ -172,7 +187,15 @@ fn home() -> Homeport {
 
 #[cfg(test)]
 mod tests {
-	use super::Lists;
+	use super::{Config, Lists};
+
+	#[test]
+	fn desktop_notifications_are_on_until_turned_off() {
+		let desktop = |text: &str| toml::from_str::<Config>(text).unwrap().notifications.desktop;
+		assert!(Config::default().notifications.desktop);
+		assert!(desktop("") && desktop("[notifications]"));
+		assert!(!desktop("[notifications]\ndesktop = false"));
+	}
 
 	#[test]
 	fn lists_run_newest_first_by_default() {

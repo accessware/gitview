@@ -32,6 +32,10 @@
 	Name: "{autodesktop}\Gitview"; Filename: "{app}\gitview.exe"; Tasks: desktopicon
 	Name: "{autoprograms}\Gitview"; Filename: "{app}\gitview.exe"; Tasks: startmenuicon
 
+[Registry]
+	; Gitview names itself here for its desktop notifications, so only uninstalling touches it.
+	Root: HKCU; Subkey: "Software\Classes\AppUserModelId\Accessware.Gitview"; Flags: dontcreatekey uninsdeletekey
+
 [Run]
 	Filename: "{app}\gitview.exe"; Description: "Launch Gitview"; Flags: nowait postinstall skipifsilent
 	Filename: "{app}\readme.html"; Description: "View readme.html"; Flags: shellexec postinstall skipifsilent unchecked

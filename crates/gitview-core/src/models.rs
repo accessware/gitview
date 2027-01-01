@@ -509,6 +509,8 @@ pub struct Notification {
 	pub id: String,
 	pub unread: bool,
 	pub reason: String,
+	/// When something last happened in its thread, which brings it back under the same id.
+	pub updated_at: String,
 	pub subject: NotificationSubject,
 	pub repository: NotificationRepository,
 }

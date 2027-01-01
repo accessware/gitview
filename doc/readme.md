@@ -143,7 +143,7 @@ GitHub lists at most 3,000 changed files. Comments on a file past that limit get
 ## Settings
 `File -> Settings...` has these pages:
 - Views: the views the main window shows.
-- Display: `Show oldest entries first` reverses the lists. Threads, and the followers and following of a user, keep their order.
+- Display: `Show oldest entries first` reverses the lists. Threads, and the followers and following of a user, keep their order. `Show desktop notifications` turns [desktop notifications](#desktop-notifications) on or off.
 - Templates: what each kind of row says. See [Templates](#templates).
 - Advanced: the update channel, whether to check for updates at startup, and how much Gitview writes to its log.
 
@@ -241,6 +241,14 @@ These have no key until you give them one: the close actions, Reopen, Merge, Mar
 - The global shortcut, `Ctrl+Alt+G` by default, hides Gitview when you're in it and brings it back from anywhere. A dialog that is open hides and comes back with it.
 - Gitview has an icon in the notification area. Click it to bring Gitview to the front. Its menu has `Show/Hide` and `Exit`.
 - To quit Gitview, use `File -> Exit` or `Exit` in the tray menu. Closing the window also quits.
+
+## Desktop Notifications
+While Gitview runs, also when it's hidden, it checks for new GitHub notifications once a minute and shows them as desktop notifications.
+- A notification says where it's from, what it's about, and why you got it. Click it to open it in Gitview.
+- When several arrive at once, one desktop notification says how many there are and names the first three. Click it to go to the Notifications view.
+- If a dialog is open, a click only brings Gitview to the front.
+- Notifications from before Gitview started don't show.
+- To turn them off, use `Show desktop notifications` on the Display page of the settings.
 
 ## Updates
 - Gitview checks for updates when it starts. `Help -> Check for Updates...` checks now.

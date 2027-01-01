@@ -11,7 +11,7 @@ use wxdragon::accessible::AccRole;
 use wxdragon::prelude::*;
 
 use crate::{
-	config::{Channel, Lists, Updates},
+	config::{Channel, Lists, Notifications, Updates},
 	template::{self, Kind, Templates},
 	ui::view::View,
 };
@@ -39,6 +39,7 @@ pub struct Settings {
 	/// Every view in order, with whether each is shown.
 	pub views: Vec<(View, bool)>,
 	pub lists: Lists,
+	pub notifications: Notifications,
 	pub templates: Templates,
 	pub updates: Updates,
 	pub log_level: Level,
@@ -62,7 +63,7 @@ pub fn show_settings_dialog(parent: &dyn WxWidget, settings: &Settings, log_fold
 	page.add(&list, 1, SizerFlag::Expand | SizerFlag::All, padding);
 	views_page.set_sizer(page, true);
 	add_page(notebook, views_page, "Views", true);
-	let oldest_first = display_page(notebook, padding, settings.lists);
+	let display = DisplayPage::new(notebook, padding, settings);
 	let templates = TemplatesPage::new(notebook, padding, &settings.templates);
 	let advanced = AdvancedPage::new(notebook, padding, settings, log_folder);
 	let content = BoxSizer::builder(Orientation::Vertical).build();
@@ -94,7 +95,8 @@ pub fn show_settings_dialog(parent: &dyn WxWidget, settings: &Settings, log_fold
 		let level = advanced.log_level.get_selection().and_then(|index| LOG_LEVELS.get(index as usize));
 		break Some(Settings {
 			views: views.clone(),
-			lists: Lists { oldest_first: oldest_first.get_value() },
+			lists: Lists { oldest_first: display.oldest_first.get_value() },
+			notifications: Notifications { desktop: display.desktop_notifications.get_value() },
 			templates: edited,
 			updates: advanced.updates(settings.updates),
 			log_level: level.map_or(settings.log_level, |(level, _)| *level),
@@ -104,16 +106,26 @@ pub fn show_settings_dialog(parent: &dyn WxWidget, settings: &Settings, log_fold
 	result
 }
 
-/// The page for which way lists run. Returns its checkbox.
-fn display_page(notebook: Notebook, padding: i32, lists: Lists) -> CheckBox {
-	let page = Panel::builder(&notebook).build();
-	let oldest_first = CheckBox::builder(&page).with_label("Show oldest entries &first").build();
-	oldest_first.set_value(lists.oldest_first);
-	let content = BoxSizer::builder(Orientation::Vertical).build();
-	content.add(&oldest_first, 0, SizerFlag::All, padding);
-	page.set_sizer(content, true);
-	add_page(notebook, page, "Display", false);
-	oldest_first
+/// The page for which way lists run, and whether what arrives shows on the desktop.
+struct DisplayPage {
+	oldest_first: CheckBox,
+	desktop_notifications: CheckBox,
+}
+
+impl DisplayPage {
+	fn new(notebook: Notebook, padding: i32, settings: &Settings) -> Self {
+		let page = Panel::builder(&notebook).build();
+		let oldest_first = CheckBox::builder(&page).with_label("Show oldest entries &first").build();
+		oldest_first.set_value(settings.lists.oldest_first);
+		let desktop_notifications = CheckBox::builder(&page).with_label("Show desktop &notifications").build();
+		desktop_notifications.set_value(settings.notifications.desktop);
+		let content = BoxSizer::builder(Orientation::Vertical).build();
+		content.add(&oldest_first, 0, SizerFlag::All, padding);
+		content.add(&desktop_notifications, 0, SizerFlag::Left | SizerFlag::Right | SizerFlag::Bottom, padding);
+		page.set_sizer(content, true);
+		add_page(notebook, page, "Display", false);
+		Self { oldest_first, desktop_notifications }
+	}
 }
 
 /// The page for the templates rows are shown with: which kind of row, its template, and a way

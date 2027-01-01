@@ -1,4 +1,5 @@
 mod actions;
+mod desktop;
 mod dialogs;
 mod feed;
 mod hotkeys;

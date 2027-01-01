@@ -1,5 +1,5 @@
 use std::{
-	cell::RefCell,
+	cell::{Cell, RefCell},
 	collections::HashSet,
 	rc::Rc,
 	sync::Arc,
@@ -29,6 +29,7 @@ use wxdragon::{
 
 use super::{
 	actions::{self, Action, Marks, Selected},
+	desktop::{self, Arrivals},
 	dialogs,
 	hotkeys::{GlobalAction, Hotkeys},
 	keymap::Command,
@@ -74,6 +75,8 @@ const EXIT_WAIT: Duration = Duration::from_millis(100);
 /// The key of the row a list shows in place of items, such as "No notifications". It is always
 /// the only row, so it cannot be mistaken for an item's key.
 const MESSAGE_KEY: &str = "";
+/// How many notifications a desktop notification names when several arrive at once.
+const ARRIVALS_NAMED: usize = 3;
 
 enum Items {
 	Notifications(Vec<Notification>),
@@ -238,6 +241,8 @@ struct State {
 	signing_in: bool,
 	/// Issues closed or reopened lately, laid over what the search-backed views fetch.
 	issue_changes: Vec<IssueChange>,
+	/// Which notifications there have been, to tell when one arrives.
+	arrivals: Arrivals,
 	/// What to say once the view on screen has been fetched again. Said any sooner, the list
 	/// changing under the cursor would talk over it.
 	announcement: Option<String>,
@@ -287,6 +292,7 @@ impl Default for State {
 			sorts: View::ALL.map(View::default_sort),
 			signing_in: false,
 			issue_changes: Vec::new(),
+			arrivals: Arrivals::default(),
 			announcement: None,
 		}
 	}
@@ -322,6 +328,8 @@ pub struct MainWindow {
 	hotkeys: Rc<Hotkeys>,
 	/// The keys bound differently from the defaults, as the settings hold them.
 	shortcuts: Rc<RefCell<config::Shortcuts>>,
+	/// Whether notifications that arrive show on the desktop.
+	desktop_notifications: Rc<Cell<bool>>,
 	/// Every change Gitview makes on GitHub goes through here, one at a time, so changes arrive
 	/// in the order the user made them, such as a star and the unstar after it.
 	writes: Queue,
@@ -381,6 +389,7 @@ impl MainWindow {
 			tray,
 			hotkeys: Rc::default(),
 			shortcuts: Rc::new(RefCell::new(config.shortcuts)),
+			desktop_notifications: Rc::new(Cell::new(config.notifications.desktop)),
 			writes: Queue::new(),
 			state: Rc::new(RefCell::new(state)),
 		};
@@ -696,11 +705,12 @@ impl MainWindow {
 		let current = dialogs::Settings {
 			views: self.state.borrow().arrangement.clone(),
 			lists: self.state.borrow().lists,
+			notifications: config::Notifications { desktop: self.desktop_notifications.get() },
 			templates: config.templates.clone(),
 			updates: config.updates,
 			log_level: config.log_level(),
 		};
-		let Some(dialogs::Settings { views: arrangement, lists, templates, updates, log_level }) =
+		let Some(dialogs::Settings { views: arrangement, lists, notifications, templates, updates, log_level }) =
 			dialogs::show_settings_dialog(&self.frame, &current, &config::folder())
 		else {
 			return;
@@ -712,6 +722,10 @@ impl MainWindow {
 		}
 		config.views = views_setting(&arrangement);
 		config.lists = lists;
+		config.notifications = notifications;
+		if self.desktop_notifications.replace(notifications.desktop) != notifications.desktop {
+			tracing::info!(shown = notifications.desktop, "desktop notifications changed");
+		}
 		config.templates = templates.clone();
 		if updates != config.updates {
 			tracing::info!(channel = ?updates.channel, check_on_startup = updates.check_on_startup, "update settings changed");
@@ -1160,6 +1174,9 @@ impl MainWindow {
 			state.issue_changes.retain(|change| change.made.elapsed() < SEARCH_CATCH_UP);
 			IssueChange::apply(&state.issue_changes, issues, state.filters[view.index()].issue_state());
 		}
+		if let Items::Notifications(notifications) = &items {
+			self.tell_of_arrivals(notifications);
+		}
 		let labels = items.labels();
 		tracing::debug!(view = view.id(), items = labels.len(), "loaded");
 		let (current, unchanged) = {
@@ -1175,6 +1192,42 @@ impl MainWindow {
 		}
 		if current {
 			self.speak_announcement();
+		}
+	}
+
+	/// Shows a desktop notification for what arrived since the last fetch, one for all of it, which
+	/// opens what it's about when clicked.
+	fn tell_of_arrivals(&self, fetched: &[Notification]) {
+		// Kept up with even when they aren't shown, so turning them on doesn't bring up old ones.
+		let mut state = self.state.borrow_mut();
+		let arrived = state.arrivals.pick(fetched);
+		drop(state);
+		if arrived.is_empty() || !self.desktop_notifications.get() {
+			return;
+		}
+		tracing::debug!(count = arrived.len(), "notifications arrived");
+		let (title, body) = arrivals_text(&arrived);
+		let only = if let [only] = arrived[..] { Some(only.clone()) } else { None };
+		desktop::show(title, body, move || {
+			let only = only.clone();
+			post_to_ui(move || with_open_window(|window| window.open_arrival(only.as_ref())));
+		});
+	}
+
+	/// Comes forward for a desktop notification that was clicked, and opens `notification`, or the
+	/// Notifications view when it was about several. A dialog the user has open stays in front, so
+	/// nothing opens over what they're writing.
+	fn open_arrival(&self, notification: Option<&Notification>) {
+		self.visibility.come_forward();
+		if self.visibility.has_dialog() {
+			return;
+		}
+		let client = self.state.borrow().client.clone();
+		if let (Some(notification), Some(client)) = (notification, client) {
+			self.open_notification(client, notification);
+		} else {
+			self.sections.select(View::Notifications);
+			self.current_list().set_focus();
 		}
 	}
 
@@ -1740,6 +1793,23 @@ fn notification_label(notification: &Notification) -> String {
 	template::render(template::Kind::Notification, &context)
 }
 
+/// The title and text of the desktop notification for `arrived`: where one is and what it's about,
+/// or how many there are and the first few as their list has them.
+fn arrivals_text(arrived: &[&Notification]) -> (String, String) {
+	if let [only] = arrived {
+		let repository = &only.repository.full_name;
+		let title = only.issue_number().map_or_else(|| repository.clone(), |number| format!("{repository} #{number}"));
+		let kind = kind_label(&only.subject.kind).to_lowercase();
+		let body = format!("{}, {kind}, {}", only.subject.title.trim_end_matches('.'), only.reason_text());
+		return (title, body);
+	}
+	let mut lines: Vec<String> = arrived.iter().take(ARRIVALS_NAMED).map(|item| notification_label(item)).collect();
+	if arrived.len() > ARRIVALS_NAMED {
+		lines.push(format!("And {} more", arrived.len() - ARRIVALS_NAMED));
+	}
+	(format!("{} new notifications", arrived.len()), lines.join("\n"))
+}
+
 fn kind_label(kind: &str) -> &str {
 	match kind {
 		"PullRequest" => "Pull request",
@@ -1765,7 +1835,34 @@ fn issue_label(issue: &Issue) -> String {
 
 #[cfg(test)]
 mod tests {
-	use super::{View, moved_message, parse_issue_reference, parse_repository_reference, parse_user_reference};
+	use gitview_core::models::{Notification, NotificationRepository, NotificationSubject};
+
+	use super::{
+		View, arrivals_text, moved_message, parse_issue_reference, parse_repository_reference, parse_user_reference,
+	};
+
+	#[test]
+	fn one_arrival_says_what_it_is_and_several_say_how_many() {
+		let review = Notification {
+			id: "1".to_owned(),
+			unread: true,
+			reason: "review_requested".to_owned(),
+			updated_at: "2026-12-31T12:00:00Z".to_owned(),
+			subject: NotificationSubject {
+				title: "Add a review window.".to_owned(),
+				kind: "PullRequest".to_owned(),
+				url: Some("https://api.github.com/repos/accessware/gitview/pulls/20".to_owned()),
+			},
+			repository: NotificationRepository { full_name: "accessware/gitview".to_owned() },
+		};
+		let (title, body) = arrivals_text(&[&review]);
+		assert_eq!(title, "accessware/gitview #20");
+		assert_eq!(body, "Add a review window, pull request, your review requested");
+		let (title, body) = arrivals_text(&[&review; 5]);
+		assert_eq!(title, "5 new notifications");
+		assert_eq!(body.lines().count(), 4);
+		assert!(body.ends_with("\nAnd 2 more"));
+	}
 
 	#[test]
 	fn a_moved_view_is_placed_by_its_neighbours() {
