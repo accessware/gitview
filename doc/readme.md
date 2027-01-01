@@ -209,6 +209,8 @@ To change a key, use `File -> Customize Keyboard Shortcuts...`. The Main window 
 - `Enter`: Open.
 - `Ctrl+R`: Comment.
 - `Delete`: Mark as done.
+- `Ctrl+Shift+S`: Star or unstar.
+- `Ctrl+Shift+W`: Watch or unwatch.
 - `Ctrl+C`: Copy.
 - `Ctrl+Shift+C`: Copy link.
 - `Ctrl+B`: Open in browser.
@@ -220,7 +222,7 @@ To change a key, use `File -> Customize Keyboard Shortcuts...`. The Main window 
 - `Ctrl+Shift+E`: Edit profile.
 - `Ctrl+Alt+G`, in any program: Show or hide Gitview.
 
-These have no key until you give them one: the close actions, Reopen, Merge, Mark as read, Unsubscribe, Star or unstar, Watch or unwatch, Customize keyboard shortcuts, Sign out, and Check for updates.
+These have no key until you give them one: the close actions, Reopen, Merge, Mark as read, Unsubscribe, Customize keyboard shortcuts, Sign out, and Check for updates.
 
 ## Hiding and the Tray
 - The global shortcut, `Ctrl+Alt+G` by default, hides Gitview when you're in it and brings it back from anywhere. A dialog that is open hides and comes back with it.

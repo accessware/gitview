@@ -134,6 +134,9 @@ impl Command {
 			Self::Item(Action::Open) => (false, false, "Enter"),
 			Self::Item(Action::Comment) => (true, false, "R"),
 			Self::Item(Action::MarkDone) => (false, false, "Delete"),
+			Self::Item(Action::Star | Action::Unstar) => (true, true, "S"),
+			// Not Ctrl+W, which closes things elsewhere, so a habit can't change what's watched.
+			Self::Item(Action::Watch | Action::Unwatch) => (true, true, "W"),
 			Self::Item(Action::Copy) => (true, false, "C"),
 			Self::Item(Action::CopyLink) => (true, true, "C"),
 			Self::Item(Action::OpenInBrowser) => (true, false, "B"),
@@ -169,12 +172,14 @@ mod tests {
 	use crate::config::Shortcuts;
 
 	#[test]
-	fn the_defaults_are_the_keys_the_menus_always_had() {
+	fn the_defaults_are_the_keys_the_manual_lists() {
 		let shortcuts = Shortcuts::default();
 		let key = |command: Command| command.accelerator(&shortcuts);
 		assert_eq!(key(Command::Item(Action::Open)), "Enter");
 		assert_eq!(key(Command::Item(Action::Comment)), "Ctrl+R");
 		assert_eq!(key(Command::Item(Action::MarkDone)), "Delete");
+		assert_eq!(key(Command::Item(Action::Star)), "Ctrl+Shift+S");
+		assert_eq!(key(Command::Item(Action::Watch)), "Ctrl+Shift+W");
 		assert_eq!(key(Command::Item(Action::Copy)), "Ctrl+C");
 		assert_eq!(key(Command::Item(Action::CopyLink)), "Ctrl+Shift+C");
 		assert_eq!(key(Command::Item(Action::OpenInBrowser)), "Ctrl+B");
@@ -192,8 +197,21 @@ mod tests {
 	fn each_pair_of_toggles_shares_a_key_and_every_command_has_its_own_id() {
 		assert_eq!(Command::Item(Action::Unstar).id(), Command::Item(Action::Star).id());
 		assert_eq!(Command::Item(Action::Unwatch).id(), Command::Item(Action::Watch).id());
+		let shortcuts = Shortcuts::default();
+		for (one, other) in [(Action::Star, Action::Unstar), (Action::Watch, Action::Unwatch)] {
+			assert_eq!(Command::Item(one).accelerator(&shortcuts), Command::Item(other).accelerator(&shortcuts));
+		}
 		let ids: HashSet<_> = Command::ALL.iter().map(|command| command.id()).collect();
 		assert_eq!(ids.len(), Command::ALL.len());
+	}
+
+	#[test]
+	fn no_two_commands_share_a_default_key() {
+		let shortcuts = Shortcuts::default();
+		let keys: Vec<_> =
+			Command::ALL.iter().map(|command| command.accelerator(&shortcuts)).filter(|key| !key.is_empty()).collect();
+		let different: HashSet<_> = keys.iter().collect();
+		assert_eq!(different.len(), keys.len(), "{keys:?}");
 	}
 
 	#[test]
