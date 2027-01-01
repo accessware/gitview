@@ -214,12 +214,71 @@ struct Loaded {
 	pages: usize,
 }
 
+/// What a change made on GitHub does to the lists. They're given it as soon as GitHub confirms it,
+/// since asking for them again can take seconds.
+enum ListChange {
+	/// An issue or pull request was closed or reopened.
+	Issue(IssueChange),
+	/// The notification with this id was read.
+	Read(String),
+	/// The notification with this id left the inbox.
+	Done(String),
+	/// A notification's thread was unsubscribed from, which leaves it in the inbox.
+	Unsubscribed,
+	/// A repository was starred, or unstarred when false.
+	Starred(Repository, bool),
+	/// A repository was watched, or stopped being watched when false.
+	Watched(Repository, bool),
+}
+
+impl ListChange {
+	/// The views to ask GitHub for again, whose rows can say something else now.
+	const fn views(&self) -> &'static [View] {
+		match self {
+			Self::Issue(_) => &[View::Assigned, View::ReviewRequested],
+			Self::Read(_) | Self::Done(_) | Self::Unsubscribed => &[View::Notifications],
+			// Every row of a repository says how many stars it has.
+			Self::Starred(..) => &[View::Starred, View::Repositories, View::Watched],
+			Self::Watched(..) => &[View::Watched],
+		}
+	}
+
+	/// Makes the change to `items`, which `view` holds, narrowed to `filter`. Closed and reopened
+	/// issues are left to [`IssueChange::apply`], which goes on correcting them for a while.
+	fn apply(&self, view: View, items: &mut Items, filter: Filter) {
+		match (self, view, items) {
+			(Self::Read(id), View::Notifications, Items::Notifications(notifications)) => {
+				if filter == Filter::Unread {
+					notifications.retain(|notification| notification.id != *id);
+				} else if let Some(read) = notifications.iter_mut().find(|notification| notification.id == *id) {
+					read.unread = false;
+				}
+			}
+			(Self::Done(id), View::Notifications, Items::Notifications(notifications)) => {
+				notifications.retain(|notification| notification.id != *id);
+			}
+			(Self::Starred(changed, listed), View::Starred, Items::Repositories(repositories))
+			| (Self::Watched(changed, listed), View::Watched, Items::Repositories(repositories)) => {
+				repositories.retain(|repository| repository.full_name != changed.full_name);
+				if *listed {
+					// Newest first, until GitHub sends the list in the order it's sorted in.
+					repositories.insert(0, changed.clone());
+				}
+			}
+			_ => {}
+		}
+	}
+}
+
 struct State {
 	client: Option<Arc<Client>>,
 	/// Every view in the order chosen in Settings, with whether the Views list shows it.
 	arrangement: Vec<(View, bool)>,
 	view: View,
 	loaded: [Option<Loaded>; View::COUNT],
+	/// How many times each view has been asked for. Only the answer to the last is used, since one
+	/// asked for before a change can arrive after it, and would undo it on screen.
+	fetches: [u64; View::COUNT],
 	/// Set while a view's next page is on its way, so reaching the end again doesn't ask twice.
 	loading_more: [bool; View::COUNT],
 	/// Which way the lists run.
@@ -256,6 +315,8 @@ impl State {
 			assigned_kind: self.assigned_kind,
 			repository_filters: self.repository_filters,
 			sorts: self.sorts,
+			// Carried on with, so what the last account asked for can't pass for the next one's.
+			fetches: self.fetches,
 			..Self::default()
 		}
 	}
@@ -297,6 +358,7 @@ impl Default for State {
 			arrangement: view::arrange(&[], &[]),
 			view: View::Notifications,
 			loaded: [const { None }; View::COUNT],
+			fetches: [0; View::COUNT],
 			loading_more: [false; View::COUNT],
 			lists: config::Lists::default(),
 			filters: View::ALL.map(View::default_filter),
@@ -1025,12 +1087,14 @@ impl MainWindow {
 	/// Asks GitHub for `view` again, as many pages as it has loaded. The list keeps what it has
 	/// until the answer arrives.
 	fn fetch(&self, view: View) {
-		let (Some(client), filter, assigned_kind, hidden, sort, pages) = ({
-			let state = self.state.borrow();
+		let (Some(client), filter, assigned_kind, hidden, sort, pages, number) = ({
+			let mut state = self.state.borrow_mut();
+			state.fetches[view.index()] += 1;
+			let number = state.fetches[view.index()];
 			let pages = state.loaded[view.index()].as_ref().map_or(1, |loaded| loaded.pages);
 			let hidden = (view == View::Repositories).then_some(state.repository_filters);
 			let filter = state.filters[view.index()];
-			(state.client.clone(), filter, state.assigned_kind, hidden, state.sorts[view.index()], pages)
+			(state.client.clone(), filter, state.assigned_kind, hidden, state.sorts[view.index()], pages, number)
 		}) else {
 			return;
 		};
@@ -1079,7 +1143,14 @@ impl MainWindow {
 			}
 		});
 		let window = self.clone();
-		spawn_for(&self.frame, async move { window.store(view, fetched.await) });
+		spawn_for(&self.frame, async move {
+			let fetched = fetched.await;
+			if window.state.borrow().fetches[view.index()] == number {
+				window.store(view, fetched);
+			} else {
+				tracing::debug!(view = view.id(), "asked for again since, so leaving this answer out");
+			}
+		});
 	}
 
 	/// Loads `view`'s next page once its oldest item is selected, as Fedra does at the end of a
@@ -1337,7 +1408,7 @@ impl MainWindow {
 				};
 				let change =
 					IssueChange { repo: repo.clone(), number, open: action == Action::Reopen, made: Instant::now() };
-				self.change(message, Some(change), move || match action {
+				self.change(message, ListChange::Issue(change), move || match action {
 					Action::CloseCompleted => client.close_issue(&repo, number, CloseReason::Completed),
 					Action::CloseNotPlanned => client.close_issue(&repo, number, CloseReason::NotPlanned),
 					Action::ClosePullRequest => client.close_pull_request(&repo, number),
@@ -1350,12 +1421,12 @@ impl MainWindow {
 					return;
 				};
 				let id = notification.id;
-				let message = match action {
-					Action::MarkRead => "Marked as read.",
-					Action::MarkDone => "Marked as done.",
-					_ => "Unsubscribed.",
+				let (message, change) = match action {
+					Action::MarkRead => ("Marked as read.", ListChange::Read(id.clone())),
+					Action::MarkDone => ("Marked as done.", ListChange::Done(id.clone())),
+					_ => ("Unsubscribed.", ListChange::Unsubscribed),
 				};
-				self.change(message, None, move || match action {
+				self.change(message, change, move || match action {
 					Action::MarkRead => client.mark_notification_read(&id),
 					Action::MarkDone => client.mark_notification_done(&id),
 					_ => client.unsubscribe(&id),
@@ -1371,22 +1442,8 @@ impl MainWindow {
 					window.fetch_all();
 				});
 			}
-			Action::Star | Action::Unstar => {
-				let Selected::Repository(repository) = selected else {
-					return;
-				};
-				let starring = action == Action::Star;
-				let message = if starring { "Starred." } else { "Unstarred." };
-				self.change(message, None, move || client.set_starred(&repository.full_name, starring));
-			}
-			Action::Watch | Action::Unwatch => {
-				let Selected::Repository(repository) = selected else {
-					return;
-				};
-				let watching = action == Action::Watch;
-				let message = if watching { "Watching." } else { "No longer watching." };
-				self.change(message, None, move || client.set_watching(&repository.full_name, watching));
-			}
+			Action::Star | Action::Unstar => self.set_starred(client, selected, action == Action::Star),
+			Action::Watch | Action::Unwatch => self.set_watching(client, selected, action == Action::Watch),
 			Action::Copy => {
 				let Some(label) = self.current_list().selected_label() else {
 					return;
@@ -1419,6 +1476,26 @@ impl MainWindow {
 		}
 	}
 
+	/// Stars the selected repository, or unstars it when `starring` is false.
+	fn set_starred(&self, client: Arc<Client>, selected: Selected, starring: bool) {
+		let Selected::Repository(repository) = selected else {
+			return;
+		};
+		let repo = repository.full_name.clone();
+		let message = if starring { "Starred." } else { "Unstarred." };
+		self.change(message, ListChange::Starred(repository, starring), move || client.set_starred(&repo, starring));
+	}
+
+	/// Watches the selected repository, or stops watching it when `watching` is false.
+	fn set_watching(&self, client: Arc<Client>, selected: Selected, watching: bool) {
+		let Selected::Repository(repository) = selected else {
+			return;
+		};
+		let repo = repository.full_name.clone();
+		let message = if watching { "Watching." } else { "No longer watching." };
+		self.change(message, ListChange::Watched(repository, watching), move || client.set_watching(&repo, watching));
+	}
+
 	fn open_item(&self, client: Arc<Client>, selected: &Selected) {
 		match selected {
 			Selected::Notification(notification) => self.open_notification(client, notification),
@@ -1433,12 +1510,12 @@ impl MainWindow {
 		}
 	}
 
-	/// Makes a change on GitHub, then fetches every view again so the lists show it, and says
-	/// `message` once the view on screen has caught up. `issue_change` is set when the change closes or reopens an issue.
+	/// Makes a change on GitHub, and once GitHub confirms it, makes `list_change` to the lists and
+	/// says `message`. The views it touches are then fetched again, which nothing waits for.
 	fn change(
 		&self,
 		message: impl Into<String>,
-		issue_change: Option<IssueChange>,
+		list_change: ListChange,
 		job: impl FnOnce() -> Result<(), Error> + Send + 'static,
 	) {
 		let made = self.writes.run(job);
@@ -1448,36 +1525,48 @@ impl MainWindow {
 			match made.await {
 				Ok(()) => {
 					tracing::info!("{message}");
-					window.state.borrow_mut().announcement = Some(message);
-					if let Some(change) = issue_change {
-						window.state.borrow_mut().issue_changes.push(change);
-						// Search would bring the old state straight back, so the lists are fixed
-						// here rather than waiting on the fetch.
-						for view in [View::Assigned, View::ReviewRequested] {
-							window.apply_issue_changes(view);
-						}
+					let views = list_change.views();
+					window.change_lists(list_change);
+					window.announce(&message);
+					for &view in views {
+						window.fetch(view);
 					}
-					window.fetch_all();
 				}
 				Err(error) => notice::error(&window.frame, error, "GitHub Did Not Make the Change"),
 			}
 		});
 	}
 
-	fn apply_issue_changes(&self, view: View) {
+	/// Makes `change` to the views it touches, as far as they've loaded.
+	fn change_lists(&self, change: ListChange) {
+		let views = change.views();
 		{
 			let mut state = self.state.borrow_mut();
 			let State { loaded, issue_changes, filters, .. } = &mut *state;
-			let Some(loaded) = loaded[view.index()].as_mut() else {
-				return;
-			};
-			let Items::Issues(issues) = &mut loaded.items else {
-				return;
-			};
-			IssueChange::apply(issue_changes, issues, filters[view.index()].issue_state());
-			loaded.labels = loaded.items.labels();
+			if let ListChange::Issue(change) = change {
+				// Kept, since search would bring the old state straight back.
+				issue_changes.push(change);
+				for view in views {
+					if let Some(Loaded { items: Items::Issues(issues), .. }) = &mut loaded[view.index()] {
+						IssueChange::apply(issue_changes, issues, filters[view.index()].issue_state());
+					}
+				}
+			} else {
+				for &view in views {
+					if let Some(loaded) = &mut loaded[view.index()] {
+						change.apply(view, &mut loaded.items, filters[view.index()]);
+					}
+				}
+			}
+			for view in views {
+				if let Some(loaded) = &mut loaded[view.index()] {
+					loaded.labels = loaded.items.labels();
+				}
+			}
 		}
-		self.fill(view);
+		for &view in views {
+			self.fill(view);
+		}
 	}
 
 	fn announce(&self, message: &str) {
@@ -1589,7 +1678,7 @@ impl MainWindow {
 		};
 		let change = IssueChange { repo: repo.clone(), number, open: false, made: Instant::now() };
 		// GitHub takes the original's id rather than its number, so it is looked up first.
-		self.change(message, Some(change), move || {
+		self.change(message, ListChange::Issue(change), move || {
 			let original = client.issue(&original_repo, original_number)?;
 			client.close_issue(&repo, number, CloseReason::Duplicate(original.id))
 		});
@@ -1839,10 +1928,10 @@ fn issue_label(issue: &Issue) -> String {
 
 #[cfg(test)]
 mod tests {
-	use gitview_core::models::{Notification, NotificationRepository, NotificationSubject};
+	use gitview_core::models::{Notification, NotificationRepository, NotificationSubject, Repository};
 
 	use super::{
-		Filter, IssueKind, Sort, State, View, arrivals_text, moved_message, parse_issue_reference,
+		Filter, IssueKind, Items, ListChange, Sort, State, View, arrivals_text, moved_message, parse_issue_reference,
 		parse_repository_reference, parse_user_reference,
 	};
 	use crate::config::{Lists, RepositoryFilters};
@@ -1871,10 +1960,9 @@ mod tests {
 		assert_eq!(left.announcement, None);
 	}
 
-	#[test]
-	fn one_arrival_says_what_it_is_and_several_say_how_many() {
-		let review = Notification {
-			id: "1".to_owned(),
+	fn notification(id: &str) -> Notification {
+		Notification {
+			id: id.to_owned(),
 			unread: true,
 			reason: "review_requested".to_owned(),
 			updated_at: "2026-12-31T12:00:00Z".to_owned(),
@@ -1884,7 +1972,50 @@ mod tests {
 				url: Some("https://api.github.com/repos/accessware/gitview/pulls/20".to_owned()),
 			},
 			repository: NotificationRepository { full_name: "accessware/gitview".to_owned() },
-		};
+		}
+	}
+
+	fn repository(name: &str) -> Repository {
+		toml::from_str(&format!(
+			"full_name = '{name}'\nhtml_url = ''\nprivate = false\nfork = false\nstargazers_count = 0\n\
+			 open_issues_count = 0"
+		))
+		.expect("a repository needs no more than this")
+	}
+
+	/// The keys left in `items` once `change` is made to them in `view`.
+	fn changed(change: &ListChange, view: View, mut items: Items, filter: Filter) -> Vec<String> {
+		change.apply(view, &mut items, filter);
+		items.keys().into_iter().map(str::to_owned).collect()
+	}
+
+	#[test]
+	fn starring_and_watching_change_their_own_list_alone() {
+		let items = || Items::Repositories(vec![repository("me/a"), repository("me/b")]);
+		let after = |change: &ListChange, view| changed(change, view, items(), Filter::All);
+		let starred = ListChange::Starred(repository("me/c"), true);
+		assert_eq!(after(&starred, View::Starred), ["me/c", "me/a", "me/b"]);
+		assert_eq!(after(&starred, View::Watched), ["me/a", "me/b"]);
+		assert_eq!(after(&starred, View::Repositories), ["me/a", "me/b"]);
+		assert_eq!(after(&ListChange::Watched(repository("me/b"), true), View::Watched), ["me/b", "me/a"]);
+		assert_eq!(after(&ListChange::Starred(repository("me/a"), false), View::Starred), ["me/b"]);
+		assert_eq!(after(&ListChange::Watched(repository("me/a"), false), View::Watched), ["me/b"]);
+		assert_eq!(after(&ListChange::Watched(repository("me/a"), false), View::Starred), ["me/a", "me/b"]);
+	}
+
+	#[test]
+	fn a_read_notification_leaves_the_unread_ones_and_a_done_one_leaves_altogether() {
+		let items = || Items::Notifications(vec![notification("1"), notification("2")]);
+		let after = |change: &ListChange, filter| changed(change, View::Notifications, items(), filter);
+		assert_eq!(after(&ListChange::Read("1".to_owned()), Filter::Unread), ["2"]);
+		assert_eq!(after(&ListChange::Read("1".to_owned()), Filter::All), ["1", "2"]);
+		assert_eq!(after(&ListChange::Done("1".to_owned()), Filter::All), ["2"]);
+		assert_eq!(after(&ListChange::Unsubscribed, Filter::Unread), ["1", "2"]);
+	}
+
+	#[test]
+	fn one_arrival_says_what_it_is_and_several_say_how_many() {
+		let review = notification("1");
 		let (title, body) = arrivals_text(&[&review]);
 		assert_eq!(title, "accessware/gitview #20");
 		assert_eq!(body, "Add a review window, pull request, your review requested");
