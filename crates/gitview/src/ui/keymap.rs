@@ -166,7 +166,7 @@ impl Command {
 
 	/// The key as a menu shows it after the item's text, or nothing when it has none.
 	pub fn accelerator(self, shortcuts: &Shortcuts) -> String {
-		self.chord(shortcuts).map(|chord| chord.to_string()).unwrap_or_default()
+		self.chord(shortcuts).map(menu_key).unwrap_or_default()
 	}
 }
 
@@ -183,6 +183,16 @@ pub fn is_pressed(chord: KeyChord, event: &KeyboardEvent) -> bool {
 		.with(Modifiers::ALT, event.alt_down())
 		.with(Modifiers::SHIFT, event.shift_down());
 	event.get_key_code().and_then(wx::key_from_code).is_some_and(|key| chord.matches(key, held))
+}
+
+/// `chord` as a menu takes it. `+` and `*` are the numeric keypad's, which wxWidgets has names of
+/// its own for: it takes a bare one for the key that types it with Shift, such as `=`.
+fn menu_key(chord: KeyChord) -> String {
+	let text = chord.to_string();
+	match chord.key().as_char() {
+		Some(key @ ('+' | '*')) => format!("{}Num {key}", text.strip_suffix(key).unwrap_or_default()),
+		_ => text,
+	}
 }
 
 #[cfg(test)]
@@ -234,6 +244,15 @@ mod tests {
 			Command::ALL.iter().map(|command| command.accelerator(&shortcuts)).filter(|key| !key.is_empty()).collect();
 		let different: HashSet<_> = keys.iter().collect();
 		assert_eq!(different.len(), keys.len(), "{keys:?}");
+	}
+
+	#[test]
+	fn a_key_on_the_numeric_keypad_is_named_as_menus_name_it() {
+		let mut shortcuts = Shortcuts::default();
+		for (saved, shown) in [("Ctrl++", "Ctrl+Num +"), ("Ctrl+Shift+*", "Ctrl+Shift+Num *"), ("+", "Num +")] {
+			shortcuts.window.insert("refresh".to_owned(), saved.to_owned());
+			assert_eq!(Command::Refresh.accelerator(&shortcuts), shown);
+		}
 	}
 
 	#[test]
