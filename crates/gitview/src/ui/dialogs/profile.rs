@@ -5,10 +5,8 @@ use gitview_core::{
 	models::{Profile, ProfileUpdate},
 };
 use live_region::LiveRegion;
-use wx_utils::{
-	confirm, dialog_padding,
-	tasks::{background_blocking, spawn_for},
-};
+use wx_tasks::{background_blocking, spawn_for};
+use wx_utils::{confirm, dialog_padding};
 use wxdragon::prelude::*;
 
 use crate::ui::notice;

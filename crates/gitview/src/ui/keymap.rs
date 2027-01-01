@@ -1,7 +1,8 @@
 //! The keys bound to what the main window's menus do, which the user can change in Customize
 //! Keyboard Shortcuts.
 
-use key_chord::KeyChord;
+use key_chord::{KeyChord, Modifiers, wx};
+use wxdragon::event::KeyboardEvent;
 
 use super::actions::Action;
 use crate::config::Shortcuts;
@@ -154,25 +155,41 @@ impl Command {
 			Self::ViewHelp => (false, false, "F1"),
 			_ => return None,
 		};
-		Some(KeyChord::new(ctrl, false, shift, key))
+		let modifiers = Modifiers::NONE.with(Modifiers::CTRL, ctrl).with(Modifiers::SHIFT, shift);
+		Some(KeyChord::new(key).with_modifiers(modifiers))
 	}
 
 	/// The key `shortcuts` binds this to, or the default when the user hasn't changed it.
 	pub fn chord(self, shortcuts: &Shortcuts) -> Option<KeyChord> {
-		shortcuts.window.get(self.id()).map_or_else(|| self.default_chord(), |chord| KeyChord::parse(chord))
+		shortcuts.window.get(self.id()).map_or_else(|| self.default_chord(), |chord| saved_chord(chord))
 	}
 
 	/// The key as a menu shows it after the item's text, or nothing when it has none.
 	pub fn accelerator(self, shortcuts: &Shortcuts) -> String {
-		self.chord(shortcuts).map(|chord| chord.to_shortcut_string()).unwrap_or_default()
+		self.chord(shortcuts).map(|chord| chord.to_string()).unwrap_or_default()
 	}
+}
+
+/// The key the settings file spells `text`, or `None` when it says there's none. One that isn't a
+/// key, from a mistake made editing the file by hand, leaves the action without one.
+pub fn saved_chord(text: &str) -> Option<KeyChord> {
+	KeyChord::parse_optional(text).unwrap_or_default()
+}
+
+/// Whether `event` is `chord` being pressed.
+pub fn is_pressed(chord: KeyChord, event: &KeyboardEvent) -> bool {
+	let held = Modifiers::NONE
+		.with(Modifiers::CTRL, event.control_down())
+		.with(Modifiers::ALT, event.alt_down())
+		.with(Modifiers::SHIFT, event.shift_down());
+	event.get_key_code().and_then(wx::key_from_code).is_some_and(|key| chord.matches(key, held))
 }
 
 #[cfg(test)]
 mod tests {
 	use std::collections::HashSet;
 
-	use super::{Action, Command};
+	use super::{Action, Command, saved_chord};
 	use crate::config::Shortcuts;
 
 	#[test]
@@ -217,6 +234,50 @@ mod tests {
 			Command::ALL.iter().map(|command| command.accelerator(&shortcuts)).filter(|key| !key.is_empty()).collect();
 		let different: HashSet<_> = keys.iter().collect();
 		assert_eq!(different.len(), keys.len(), "{keys:?}");
+	}
+
+	#[test]
+	fn keys_saved_by_earlier_versions_still_work_and_a_mistake_is_no_key() {
+		let names = [
+			"Enter",
+			"Tab",
+			"Space",
+			"Backspace",
+			"Delete",
+			"Escape",
+			"Home",
+			"End",
+			"PageUp",
+			"PageDown",
+			"Left",
+			"Up",
+			"Right",
+			"Down",
+			",",
+			".",
+			"/",
+			"[",
+			"]",
+			"\\",
+			"-",
+			"=",
+			";",
+			"'",
+			"`",
+			"A",
+			"0",
+			"F1",
+			"F24",
+		];
+		for name in names {
+			for modifiers in ["", "Ctrl+", "RawCtrl+", "Ctrl+Alt+Shift+Win+"] {
+				let saved = format!("{modifiers}{name}");
+				assert_eq!(saved_chord(&saved).map(|chord| chord.to_string()), Some(saved));
+			}
+		}
+		for none in ["none", "", "Ctrl+Banana", "Ctrl+"] {
+			assert_eq!(saved_chord(none), None);
+		}
 	}
 
 	#[test]

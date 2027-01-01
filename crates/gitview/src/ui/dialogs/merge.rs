@@ -7,10 +7,8 @@ use gitview_core::{
 	Client, Error,
 	models::{MergeCommit, MergeInfo, MergeMethod, PullRequestStatus},
 };
-use wx_utils::{
-	add_ok_cancel_footer, build_ok_cancel_buttons, confirm, dialog_padding, show_error, show_warning,
-	tasks::{background_blocking, spawn_for},
-};
+use wx_tasks::{background_blocking, spawn_for};
+use wx_utils::{add_ok_cancel_footer, build_ok_cancel_buttons, confirm, dialog_padding, show_error, show_warning};
 use wxdragon::prelude::*;
 
 use super::sign_in::sign_in_again;

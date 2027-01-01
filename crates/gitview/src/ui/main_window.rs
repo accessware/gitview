@@ -10,17 +10,13 @@ use gitview_core::{
 	Client, Cursor, Error, Page,
 	models::{CloseReason, Issue, IssueKind, IssueState, Notification, Repository},
 };
-use key_chord::KeyChord;
 use live_region::LiveRegion;
 use quiet_list::{QuietList, Select};
 use serde::de::DeserializeOwned;
+use wx_tasks::{Queue, background_blocking, post_to_ui, sleep, spawn_for, spawn_local};
 #[cfg(not(target_os = "macos"))]
 use wx_utils::tray::Tray;
-use wx_utils::{
-	menu_label, post_to_ui, prompt_text, set_menu_item_label, show_error,
-	tasks::{Queue, background_blocking, sleep, spawn_for, spawn_local},
-	tray::Visibility,
-};
+use wx_utils::{menu_label, prompt_text, set_menu_item_label, show_error, tray::Visibility};
 use wxdragon::{
 	clipboard::Clipboard,
 	prelude::*,
@@ -33,7 +29,7 @@ use super::{
 	desktop::{self, Arrivals},
 	dialogs,
 	hotkeys::{GlobalAction, Hotkeys},
-	keymap::Command,
+	keymap::{self, Command},
 	sectioned::SectionedLists,
 	text::{self, repository_label},
 	update,
@@ -488,7 +484,7 @@ impl MainWindow {
 		let window = self.clone();
 		// The tray icon takes itself out as the window closes.
 		self.frame.on_close(move |event| {
-			window.hotkeys.abandon();
+			window.hotkeys.release();
 			event.skip(true);
 		});
 		#[cfg(not(target_os = "macos"))]
@@ -528,13 +524,8 @@ impl MainWindow {
 			let WindowEventData::Keyboard(key) = event else {
 				return false;
 			};
-			let Some(code) = key.get_key_code() else {
-				return false;
-			};
 			let pressed = |command: Command| {
-				command
-					.chord(&window.shortcuts.borrow())
-					.is_some_and(|chord| chord.matches(code, key.control_down(), key.alt_down(), key.shift_down()))
+				command.chord(&window.shortcuts.borrow()).is_some_and(|chord| keymap::is_pressed(chord, key))
 			};
 			let down = if pressed(Command::MoveViewUp) {
 				false
@@ -586,24 +577,21 @@ impl MainWindow {
 		.detach();
 	}
 
-	/// Registers the global hotkeys in `shortcuts`, and says which keys another program has taken.
+	/// Registers the global hotkeys in `shortcuts`, and says which won't work, and why.
 	fn register_hotkeys(&self, shortcuts: &config::Shortcuts) {
-		let taken = self.hotkeys.register(shortcuts, |action| {
+		let failed = self.hotkeys.register(shortcuts, |action| {
 			post_to_ui(move || with_open_window(|window| window.run_global(action)));
 		});
-		for action in GlobalAction::ALL {
-			if let Some(chord) = action.chord(shortcuts).filter(|chord| !taken.contains(chord)) {
-				tracing::info!(action = action.id(), key = %chord.to_shortcut_string(), "hotkey registered");
-			}
-		}
-		if !taken.is_empty() {
-			let keys: Vec<String> = taken.iter().map(KeyChord::to_shortcut_string).collect();
+		if !failed.is_empty() {
+			let reasons: Vec<String> = failed
+				.iter()
+				.map(|(chord, error)| format!("{} won't work, because {error}.", chord.to_platform_string()))
+				.collect();
 			notice::warning(
 				&self.frame,
 				format!(
-					"Another program already uses {}, so Gitview can't. You can choose another key in Customize \
-					 Keyboard Shortcuts, in the File menu.",
-					keys.join(" and ")
+					"{} You can choose another key in Customize Keyboard Shortcuts, in the File menu.",
+					reasons.join(" ")
 				),
 				"Hotkey Not Available",
 			);

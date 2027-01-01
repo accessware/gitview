@@ -7,7 +7,7 @@ use gitview_core::{
 	Client,
 	models::{Comment, Issue},
 };
-use wx_utils::tasks::{background_blocking, spawn_for};
+use wx_tasks::{background_blocking, spawn_for};
 use wxdragon::prelude::*;
 
 use super::comment::{Ask, Draft, Mentions, SuggestionButton, write_until_sent};

@@ -5,10 +5,8 @@ use gitview_core::{
 	models::{Comment, Issue, PullRequestStatus},
 };
 use live_region::LiveRegion;
-use wx_utils::{
-	dialog_padding,
-	tasks::{background_blocking, spawn_for},
-};
+use wx_tasks::{background_blocking, spawn_for};
+use wx_utils::dialog_padding;
 use wxdragon::{
 	clipboard::Clipboard,
 	prelude::*,

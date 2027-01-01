@@ -3,10 +3,8 @@ use std::{rc::Rc, sync::Arc};
 use gitview_core::{Client, Error, models::Comment};
 use live_region::LiveRegion;
 use wordsmith::completion::{Completer, Detail, Pool, Search, Speech, Suggestion, Trigger};
-use wx_utils::{
-	dialog_padding, show_error,
-	tasks::{background_blocking, spawn_for},
-};
+use wx_tasks::{background_blocking, spawn_for};
+use wx_utils::{dialog_padding, show_error};
 use wxdragon::{event::KeyboardEvent, prelude::*};
 
 use super::is_plain_enter_key;

@@ -1,10 +1,8 @@
 use std::sync::Arc;
 
 use gitview_core::Client;
-use wx_utils::{
-	add_single_button_footer, dialog_padding,
-	tasks::{background_blocking, spawn_for},
-};
+use wx_tasks::{background_blocking, spawn_for};
+use wx_utils::{add_single_button_footer, dialog_padding};
 use wxdragon::prelude::*;
 
 use crate::ui::{notice, text::body_html, web};

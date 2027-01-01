@@ -4,10 +4,10 @@ use std::{fmt::Write, path::PathBuf, sync::Arc};
 
 use gitview_core::{Client, models::Release};
 use live_region::LiveRegion;
+use wx_tasks::{background_blocking, spawn_for};
 use wx_utils::{
 	dialog_padding,
 	progress::{Ended, run_with_progress},
-	tasks::{background_blocking, spawn_for},
 };
 use wxdragon::prelude::*;
 

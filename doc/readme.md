@@ -287,6 +287,7 @@ While Gitview runs, also when it's hidden, it checks for new GitHub notification
 #### Fixed
 - Gitview no longer freezes when you open a repository with many branches.
 - Gitview starts on the first view in your order, not always on Notifications.
+- Holding down the hotkey that shows or hides Gitview no longer does it over and over.
 - Signing out no longer resets your sort, filter, and list order until you restart.
 - A mistake in the settings file, or a crash while saving it, no longer loses your settings.
 - Screen readers can read Gitview's version with their version command.

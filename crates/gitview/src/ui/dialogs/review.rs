@@ -9,10 +9,8 @@ use gitview_core::{
 	models::{ChangedFile, PullRequestReview, ReviewComment, ReviewEvent, ReviewThread},
 };
 use live_region::LiveRegion;
-use wx_utils::{
-	confirm, dialog_padding,
-	tasks::{background_blocking, spawn_for},
-};
+use wx_tasks::{background_blocking, spawn_for};
+use wx_utils::{confirm, dialog_padding};
 use wxdragon::prelude::*;
 
 use super::{

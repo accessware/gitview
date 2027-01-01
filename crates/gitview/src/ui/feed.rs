@@ -13,17 +13,21 @@ use gitview_core::{Client, Cursor, Error, Page};
 use live_region::LiveRegion;
 use quiet_list::{QuietList, Select};
 use serde::de::DeserializeOwned;
-use wx_utils::{
-	menu_label,
-	tasks::{background_blocking, spawn_for},
-};
+use wx_tasks::{background_blocking, spawn_for};
+use wx_utils::menu_label;
 use wxdragon::{
 	clipboard::Clipboard,
 	prelude::*,
 	utils::{BrowserLaunchFlags, launch_default_browser},
 };
 
-use super::{actions::Action, dialogs::is_plain_enter, keymap::Command, notice, sectioned::SectionedLists};
+use super::{
+	actions::Action,
+	dialogs::is_plain_enter,
+	keymap::{self, Command},
+	notice,
+	sectioned::SectionedLists,
+};
 use crate::config::{self, Lists};
 
 const ID_ROW_OPEN: i32 = ID_HIGHEST + 400;
@@ -498,14 +502,7 @@ pub fn on_rows<S: FeedSection>(
 			let WindowEventData::Keyboard(key) = event else {
 				return false;
 			};
-			let Some(code) = key.get_key_code() else {
-				return false;
-			};
-			let pressed = keys.iter().find(|(chord, _)| {
-				chord
-					.as_ref()
-					.is_some_and(|chord| chord.matches(code, key.control_down(), key.alt_down(), key.shift_down()))
-			});
+			let pressed = keys.iter().find(|(chord, _)| chord.is_some_and(|chord| keymap::is_pressed(chord, key)));
 			let Some(&(_, action)) = pressed else {
 				return false;
 			};

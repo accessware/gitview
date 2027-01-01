@@ -9,10 +9,8 @@ use gitview_core::{
 };
 use live_region::LiveRegion;
 use quiet_list::Select;
-use wx_utils::{
-	dialog_padding, show_error,
-	tasks::{background_blocking, spawn_for},
-};
+use wx_tasks::{background_blocking, spawn_for};
+use wx_utils::{dialog_padding, show_error};
 use wxdragon::{
 	prelude::*,
 	utils::{BrowserLaunchFlags, launch_default_browser},

@@ -1,10 +1,10 @@
-//! Gitview's side of wx-utils' Customize Keyboard Shortcuts dialog: a tab for the main window's
+//! Gitview's side of wx-keymap's Customize Keyboard Shortcuts dialog: a tab for the main window's
 //! keys, and on Windows one for the system-wide hotkeys, which fire over the window too and so
 //! can't share a key with it.
 
 use std::collections::BTreeMap;
 
-use wx_utils::shortcuts::{KeyChord, ShortcutModel, TabScope};
+use wx_keymap::{KeyChord, ShortcutModel, TabScope};
 use wxdragon::prelude::*;
 
 use crate::{
@@ -75,7 +75,7 @@ impl ShortcutModel for Model {
 	}
 
 	fn set_chord(&mut self, _tab: usize, row: Row, chord: Option<KeyChord>) {
-		let chord = chord.map_or_else(|| "none".to_owned(), |chord| chord.to_shortcut_string());
+		let chord = chord.map_or_else(|| "none".to_owned(), |chord| chord.to_string());
 		let (keys, id) = self.binding(row);
 		keys.insert(id.to_owned(), chord);
 	}
@@ -84,25 +84,17 @@ impl ShortcutModel for Model {
 		let (keys, id) = self.binding(row);
 		keys.remove(id);
 	}
-
-	fn reset_all(&mut self, tab: usize) {
-		if tab == WINDOW_TAB {
-			self.0.window.clear();
-		} else {
-			self.0.global.clear();
-		}
-	}
 }
 
 /// Shows the dialog for `shortcuts`, and returns them as the user left them, or `None` when the
 /// user cancels.
 pub fn show_shortcuts_dialog(parent: &dyn WxWidget, shortcuts: &Shortcuts) -> Option<Shortcuts> {
-	wx_utils::shortcuts::prompt_for_shortcuts(parent, &Model(shortcuts.clone())).map(|model| model.0)
+	wx_keymap::prompt_for_shortcuts(parent, &Model(shortcuts.clone())).map(|model| model.0)
 }
 
 #[cfg(test)]
 mod tests {
-	use wx_utils::shortcuts::{KeyChord, ShortcutModel};
+	use wx_keymap::{KeyChord, ShortcutModel};
 
 	use super::{Model, Row};
 	use crate::{
@@ -114,7 +106,7 @@ mod tests {
 	fn edits_survive_as_settings_and_reset_goes_back_to_the_default() {
 		let mut model = Model(Shortcuts::default());
 		let row = Row::Global(GlobalAction::ShowHide);
-		model.set_chord(1, row, Some(KeyChord::new(true, false, true, "F12")));
+		model.set_chord(1, row, Some(KeyChord::new("F12").ctrl().shift()));
 		assert_eq!(model.0.global.get("show_hide").map(String::as_str), Some("Ctrl+Shift+F12"));
 		model.set_chord(1, row, None);
 		assert_eq!(model.chord(1, row), None, "clearing a key keeps it unbound rather than defaulted");
@@ -126,7 +118,7 @@ mod tests {
 	fn the_window_tab_edits_the_window_keys_alone() {
 		let mut model = Model(Shortcuts::default());
 		let row = Row::Window(Command::Item(Action::Comment));
-		model.set_chord(0, row, Some(KeyChord::new(true, false, false, "M")));
+		model.set_chord(0, row, Some(KeyChord::new("M").ctrl()));
 		assert_eq!(model.0.window.get("comment").map(String::as_str), Some("Ctrl+M"));
 		assert!(model.0.global.is_empty());
 		model.reset_all(0);
