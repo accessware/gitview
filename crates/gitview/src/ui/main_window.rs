@@ -63,10 +63,8 @@ const SEARCH_CATCH_UP: Duration = Duration::from_secs(120);
 /// How long the window stays up to say an update is installing, before quitting so it can.
 const UPDATE_ANNOUNCE_WAIT: Duration = Duration::from_secs(2);
 /// How many dialogs Exit closes before giving up on closing them one by one.
-#[cfg(not(target_os = "macos"))]
 const EXIT_TRIES: u32 = 20;
 /// How long Exit lets a dialog take to close before asking the next.
-#[cfg(not(target_os = "macos"))]
 const EXIT_WAIT: Duration = Duration::from_millis(100);
 /// The key of the row a list shows in place of items, such as "No notifications". It is always
 /// the only row, so it cannot be mistaken for an item's key.
@@ -614,10 +612,9 @@ impl MainWindow {
 		self.poll_timer.on_tick(move |_| window.fetch_all());
 	}
 
-	/// Closes Gitview from the tray, where a dialog may still be open. Closing the window under a
-	/// dialog's own event loop trips wxWidgets, so each dialog is closed first, innermost out, as
-	/// Escape would close it.
-	#[cfg(not(target_os = "macos"))]
+	/// Closes Gitview from the tray or for an update, where a dialog may still be open. Closing the
+	/// window under a dialog's own event loop trips wxWidgets, so each dialog is closed first,
+	/// innermost out, as Escape would close it.
 	fn exit(&self) {
 		let window = self.clone();
 		spawn_local(async move {
@@ -633,6 +630,7 @@ impl MainWindow {
 			// A dialog that won't close, such as a question with no Cancel, can't keep Gitview
 			// running after the user asked it to stop.
 			tracing::warn!("a dialog wouldn't close, so exiting without closing the window");
+			#[cfg(not(target_os = "macos"))]
 			window.tray.remove();
 			std::process::exit(0);
 		})
