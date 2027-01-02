@@ -1239,7 +1239,7 @@ impl MainWindow {
 					}
 				}
 				if current {
-					self.speak_announcement();
+					self.speak_announcement(self.current_list().selected().as_deref());
 				}
 				return;
 			}
@@ -1262,11 +1262,12 @@ impl MainWindow {
 			state.loaded[view.index()] = Some(Loaded { items, labels, more, pages });
 			(state.view == view, unchanged)
 		};
+		let selected = self.current_list().selected();
 		if !unchanged {
 			self.fill(view);
 		}
 		if current {
-			self.speak_announcement();
+			self.speak_announcement(selected.as_deref());
 		}
 	}
 
@@ -1306,11 +1307,24 @@ impl MainWindow {
 		}
 	}
 
-	/// Says what an action did, now that the list it changed is settled.
-	fn speak_announcement(&self) {
+	/// Says what an action did, now that the list it changed is settled. `selected` is the key of
+	/// the row that was selected before the list changed.
+	fn speak_announcement(&self, selected: Option<&str>) {
 		let announcement = self.state.borrow_mut().announcement.take();
 		if let Some(message) = announcement {
-			self.announce(&message);
+			self.announce_outcome(&message, selected);
+		}
+	}
+
+	/// Says `message`, what an action did, and the row the cursor is on now if the action took the
+	/// one it was on, `selected`, out of the list. The list says nothing when it changes, so the
+	/// user would take the cursor to be where it was, and do the next thing to the wrong item.
+	fn announce_outcome(&self, message: &str, selected: Option<&str>) {
+		let list = self.current_list();
+		let landed = list.selected().filter(|key| selected.is_some_and(|selected| selected != key));
+		match landed.zip(list.selected_label()) {
+			Some((key, label)) => self.announce(&landing_message(message, &key, &label)),
+			None => self.announce(message),
 		}
 	}
 
@@ -1526,8 +1540,9 @@ impl MainWindow {
 				Ok(()) => {
 					tracing::info!("{message}");
 					let views = list_change.views();
+					let selected = window.current_list().selected();
 					window.change_lists(list_change);
-					window.announce(&message);
+					window.announce_outcome(&message, selected.as_deref());
 					for &view in views {
 						window.fetch(view);
 					}
@@ -1766,6 +1781,13 @@ fn moved_message(order: &[View], moved: View) -> String {
 	}
 }
 
+/// `message`, then where the cursor went: the row with `key` and `label`, which is the list's own
+/// message when nothing is left in it. "Now on" keeps the row from sounding like what `message` is
+/// about.
+fn landing_message(message: &str, key: &str, label: &str) -> String {
+	if key == MESSAGE_KEY { format!("{message} {label}.") } else { format!("{message} Now on {label}") }
+}
+
 /// Adds the items of `more` whose key isn't in `items` already.
 fn append_new<T>(items: &mut Vec<T>, more: Vec<T>, key: impl Fn(&T) -> &String) {
 	let seen: HashSet<String> = items.iter().map(|item| key(item).clone()).collect();
@@ -1931,8 +1953,8 @@ mod tests {
 	use gitview_core::models::{Notification, NotificationRepository, NotificationSubject, Repository};
 
 	use super::{
-		Filter, IssueKind, Items, ListChange, Sort, State, View, arrivals_text, moved_message, parse_issue_reference,
-		parse_repository_reference, parse_user_reference,
+		Filter, IssueKind, Items, ListChange, MESSAGE_KEY, Sort, State, View, arrivals_text, landing_message,
+		moved_message, parse_issue_reference, parse_repository_reference, parse_user_reference,
 	};
 	use crate::config::{Lists, RepositoryFilters};
 
@@ -2023,6 +2045,18 @@ mod tests {
 		assert_eq!(title, "5 new notifications");
 		assert_eq!(body.lines().count(), 4);
 		assert!(body.ends_with("\nAnd 2 more"));
+	}
+
+	#[test]
+	fn an_action_that_takes_the_row_away_says_where_the_cursor_went() {
+		assert_eq!(
+			landing_message("No longer watching.", "me/b", "me/b, Rust, 5 stars"),
+			"No longer watching. Now on me/b, Rust, 5 stars"
+		);
+		assert_eq!(
+			landing_message("No longer watching.", MESSAGE_KEY, View::Watched.empty_message()),
+			"No longer watching. You aren't watching any repositories."
+		);
 	}
 
 	#[test]

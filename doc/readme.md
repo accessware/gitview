@@ -284,6 +284,7 @@ While Gitview runs, also when it's hidden, it checks for new GitHub notification
 - If you changed the template for notifications, check it. `kind` is now lowercase, and `reason` has new values. See [Templates](#templates).
 - When GitHub refuses a comment, Gitview says why.
 - Gitview says that it starred, watched, closed, or marked something as soon as GitHub confirms it. It no longer waits for the lists to load again.
+- When an action takes the selected item out of the list, such as unwatching a repository in Watching, Gitview says which item you're on now.
 
 #### Fixed
 - Gitview no longer freezes when you open a repository with many branches.
